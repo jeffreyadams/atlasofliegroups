@@ -2431,13 +2431,15 @@ K_repr::K_type ext_param::restrict_K(Weight&& theta_plus_1_lambda) const
 
 
 /*
-  This function serves to compute restriction to $K$ for the extended group, but
-  starting with a |StandardRepr|, so that it must keeping track of the sign that
-  may by associated to the transformations made while setting $\nu=0$. This is
-  the first of three related functions that deal with similar questions, the
-  other ones being |extended_finalise| (which does not change $\nu$ but handles
-  non-dominant |gamma|) and |scaled_extended_finalise| (which deals with
-  deforming $\nu$ just like this function, but not all the way to zero).
+  This function serves to compute "restriction to $K$" for the extended group,
+  i.e., scaling $\nu$ to $0$ and then considering the $K$-types of deformed
+  |sr|, but with the assumtion that |sr| is a |StandardRepr|. The function must
+  keeping track of the sign that may by associated to the transformations made
+  while setting $\nu=0$. This is the first of three related functions that deal
+  with similar questions, the other ones being |extended_finalise| (which does
+  not change $\nu$, but which can handle parameters with non-dominant |gamma|),
+  and |scaled_extended_finalise| (which deals with deforming $\nu$, just like
+  this function, but does no allow going all the way to $\nu=0$).
 
   Changing $\nu$ in the parameter may mean that |gamma|, which we here assume
   initially dominant and fixed by |delta|, crosses some (complex) walls into
@@ -2446,9 +2448,18 @@ K_repr::K_type ext_param::restrict_K(Weight&& theta_plus_1_lambda) const
   be descents to be applied (to make the result final).
 
   To find the required sign, we need to keep track of all extended parameter
-  components inherited from the default extension at |sr|, transforming them from
-  the default choices for |sr|, and at the end comparing the transformed values
+  components inherited from the default extension at |sr|, transform them from
+  the default choices for |sr|, and at the end compare the transformed values
   to the default choices at the final parameter.
+ */
+
+/* The usages of these functions are
+ * |extended_scale_to_0|: in |twisted_deformation|: get the (initial) K-types
+   at $\nu=0$. Also user callable as |K_type_pol_extended|
+ * |extended_finalise|: only user callable as |finalize_extended|
+ * |scaled_extended_finalise|: in |twisted_deformation|: compute the scaled
+   extended parameters at which deformation will be computed.
+   Also user callable as |scale_extended|
  */
 K_type_poly extended_scale_to_0
   (const Rep_context rc, const StandardRepr& sr, const WeightInvolution& delta)
