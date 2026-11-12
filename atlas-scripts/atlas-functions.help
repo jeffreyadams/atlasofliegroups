@@ -1311,18 +1311,21 @@ W_cells: (Block->[[int],[[int],[int,int]]])): data describing W-cells for block
   considered as a W-graph in its own right, without reference to the original).
 
 cofolded: (InnerClass->RootDatum): Reduced root datum for delta-fixed weights
-  This is a root datum whose dimple coroots are a subset of those of the root
-  datum rd of the inner class, and whose simple roots are among the positive
-  roots of rd that are delta-fixed (for the distinguished involution delta of
-  the inner class). The root datum is somewhat skewed in the sense that among
-  each delta-orbit of 2 simple coroots whose sum is not a coroot, one is
-  arbitrarily chosen to be retained; it would be more natural to retain the
-  average of these two instead. However that might introduce non-integer
-  coordinates, and the root datum constructed here does not, and is a perfectly
-  valid root datum. It is intended to be used only with delta-fixed (rational)
-  weights, and notably to decompose that space into alcoves; this is independent
-  of the choice of simple coroots, and the alcoves are the same as those into
-  which the subspace is cut by the full set of affine coroot hyperplanes for rd.
+  This is a root datum whose simple coroots are a subset of the poscoroots of
+  the root datum rd of the inner class (one for each delta-orbit of simple
+  reflections), and whose simple roots are the sums of the corresponding
+  delta-orbits of simple roots of rd (for the distinguished involution delta of
+  the inner class). This root datum is somewhat skewed in the sense that among
+  each delta-orbit of 2 simple coroots whose sum is not a coroot, one of them is
+  arbitrarily chosen to be retained (but when the sum of an orbit of 2 simple
+  coroots is a coroot, that sum is retained for the orbit). Instead of making an
+  arbitrary choice, it would have been more natural to retain the average of the
+  two instead, but that might introduce non-integer coordinates which is not
+  possible in a root datum; with the choice made, a valid root datum is
+  obtained. It is intended to be used only with delta-fixed (rational) weights,
+  and notably to decompose that space into alcoves; this is independent of the
+  choice of simple coroots, and the alcoves are the same as those into which the
+  subspace is cut by the full set of affine coroot hyperplanes for rd.
 
 walls: (RootDatum,ratvec->[int],int): Set of coroots defining walls of alcove
   The alcove is the one containing the given rational weight gamma, possibly on

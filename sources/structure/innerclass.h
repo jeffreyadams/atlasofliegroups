@@ -27,7 +27,7 @@
 #include "involutions.h"// containment of |InvolutionTable|, |Cartan_orbits|
 #include "subsystem.h"  // containment of |integral_datum_item|
 #include "poset.h"	// containment of Cartan poset
-#include "rootdata.h"	// containment of root datum and its dual
+#include "rootdata.h"	// containment of root datum and its dual, |cofold|
 #include "tits.h"	// containment of TitsGroup (and so TwistedWeylGroup)
 
 namespace atlas {
@@ -177,8 +177,8 @@ class InnerClass
   struct cofold_data
   { ext_gens orbits; RootDatum datum; WeylGroup W;
     cofold_data(const RootDatum& rd, const int_Matrix& delta)
-      : orbits(fold_orbits(rd,delta))
-      , datum(cofold(rd,orbits))
+      : orbits(rootdata::fold_orbits(rd,delta))
+      , datum(rootdata::cofold(rd,orbits))
       , W(datum.Cartan_matrix())
     {}
   };
