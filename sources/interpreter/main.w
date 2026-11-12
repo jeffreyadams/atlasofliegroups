@@ -138,7 +138,7 @@ dependency on the readline library.
 @q axis_version "0.9.9" integer 'case': optional out-of-bounds clause(s) @>
 @q axis_version "1.0" recursion implemented without creating memory leak @>
 @q axis_version "1.1" concatenating for and if loop syntax 1/4/2022 @>
-@q axis_version "2.0" @q Major update to allow polymorphic types 1/12/2024 @>
+@q axis_version "2.0" Major update to allow polymorphic types 1/12/2024 @>
 
 @d axis_version "2.1" @q Expansion concerning polymorphic types 13/10/2026 @>
 
