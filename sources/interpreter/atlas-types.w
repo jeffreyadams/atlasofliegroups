@@ -2039,7 +2039,11 @@ format that can also be used on input for the $1\times1$ case: \.{[[3]]}.
 version of the root datum. (What is usually called the ``folded'' diagram has a
 dual construction and is different, but it does not interest us here.) Since we
 use this only when the distinguished involution is the one defining our inner
-class, we use an argument of type |InnerClass|.
+class, we use an argument of type |InnerClass|. The method
+|InnerClass::cofolded_datum| called here is inlined in \.{innerclass.h}, and it
+relegates the actual work in several steps (the last of which is the
+|InnerClass::cofold_data| constructor) to the functions |rootdata::fold_orbits|
+and |rootdata::cofold| that are defined in \.{rootdata.cp}.
 
 @< Local function def...@>=
 void cofolded_wrapper(eval_level l)
