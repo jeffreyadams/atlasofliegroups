@@ -7604,7 +7604,7 @@ parameter opposite to the default extensions at |gamma|.
 The free function |ext_block::shifted_default_extension| that computes the
 shifted version of the default extension of |p->val| just applies the shift
 directly into the |ext_block::ext_param| that it builds; it is so simple that it
-is actually inlined in the file \.{ext_block.h}.
+is actually inlined in the file \.{ext\_block.h}.
 
 @< Local function def...@>=
 void shift_flip_wrapper(eval_level l)
