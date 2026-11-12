@@ -6869,7 +6869,7 @@ always the same. The reference is of course not owned by |test_standard|. A
 similar test is |test_normal_is_final|, which tests if the parameter will,
 after applying |Rep_table::normalise|, satisfy the |is_final| predicate.
 When these functions fail, they try to be specific about what condition fails,
-in terms of the situation before applying |normalise|
+in terms of the situation before applying |normalise|.
 
 @< Local function def...@>=
 void test_standard(const module_parameter_value& p, const char* descr)
@@ -8365,24 +8365,18 @@ arguments to be final, we apply |finals_for| to |p->val| and sum over any
 
 @< Local function def...@>=
 void deform_wrapper(eval_level l)
-{ own_module_parameter p = get_own<module_parameter_value>();
+{ shared_module_parameter p = get<module_parameter_value>();
+  auto& rt=p->rt();
+  test_standard(*p,"Cannot compute deformation terms");
   if (l==eval_level::no_value)
     return;
 @)
-  auto& rt=p->rt();
-  const auto& rc = p->rc();
 @/SR_poly result;
-  auto finals = rc.finals_for(p->val);
+  auto finals = p->rc().finals_for(p->val);
   for (auto it=finals.begin(); not finals.at_end(it); ++it)
-  {
-    auto& q = it->first;
-    BlockElt q_index; // will hold index of |q| in the block
-    repr::block_modifier bm;
-    auto& block = rt.lookup(q,q_index,bm); // generate partial common block
-    for (auto&& term : rt.deformation_terms(block,q_index,bm,q.gamma()))
-    result.add_term(std::move(term.first),
-                    Split_integer(term.second,-term.second)*it->second);
-  }
+    for (auto&& term: rt.deformation_terms(std::move(it->first)))
+      result.add_term(std::move(term.first),
+                      Split_integer(term.second,-term.second)*it->second);
 
   push_value(std::make_shared<virtual_module_value>(p->rf,std::move(result)));
 }
@@ -8395,30 +8389,24 @@ code here the difference consists mainly of calling the
 involution, so we need to test for that here. If the test fails we report an
 error rather than returning for instance a null module, since a twisted
 deformation formula for a non-fixed parameter makes little sense; the user
-should avoid asking for it. Similarly the twisted variant cannot allow non
-dominant parameters, as this would internally produce an |SR_poly| value with
-non-dominant terms, which should never happen.
+should avoid asking for it. Also, the twisted variant requires a final parameter
+(since adjusting to final may involve flips that in the deformation algorithm
+need to be combined with flips caused by scaling, as done by
+|ext_block::scaled_extended_finalise|, and is left to the caller), so we omit
+the loop over |finals_for(p->val)|.
 
 @< Local function def...@>=
 void twisted_deform_wrapper(eval_level l)
-{ own_module_parameter p = get_own<module_parameter_value>();
+{ shared_module_parameter p = get<module_parameter_value>();
   auto& rt=p->rt();
-  test_standard(*p,"Cannot compute twisted deformation terms");
+  test_final(*p,"Twisted deformation requires final parameter");
   if (not rt.is_delta_fixed(p->val))
     throw runtime_error@|("Parameter not fixed by inner class involution");
-  test_final(*p,"Twisted deformation requires final parameter");
   if (l==eval_level::no_value)
     return;
 @)
-  BlockElt entry_elem;
-  repr::block_modifier bm;
-  auto& block = rt.lookup(p->val,entry_elem,bm);
-    // though by reference, does not change |p->val|
-  auto& eblock = block.extended_block(bm,rt.shared_poly_table());
-@)
-  auto terms = rt.twisted_deformation_terms@|(block,eblock,entry_elem,
-                                             bm,p->val.gamma());
   SR_poly result;
+  auto terms = rt.twisted_deformation_terms(p->val);
   for (auto&& term : terms)
     result.add_term(std::move(term.first),
                     Split_integer(term.second,-term.second));
