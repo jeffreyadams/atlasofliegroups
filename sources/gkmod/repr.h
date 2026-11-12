@@ -659,13 +659,12 @@ class Rep_table : public Rep_context
   // a signed multiset of final parameters needed to be considered (i.e., their
   // deformations to $\nu=0$ included) when deforming |y| a bit towards $\nu=0$
   sl_list<std::pair<StandardRepr,int> > deformation_terms
-    (blocks::common_block& block, BlockElt y,
-     const block_modifier& bm, const RatWeight& gamma);
+    (StandardRepr z); // by value
 
 /*
    A method intended to be an alternative to |deformation|, but ignoring any
-   contributions with height above |heign_bound|. In order to do so, the
-   recursive "depth first" approach of |deformation| is relaced by a "breadth
+   contributions with height above |height_bound|. In order to do so, the
+   recursive "depth first" approach of |deformation| is replaced by a "breadth
    first" approch, that works out all deformation associated with the current
    block at once, so that the resulting terms can all be deformed towards
    $\nu=0$ until (maybe) hitting a reducibility determined by another block.
@@ -692,13 +691,7 @@ class Rep_table : public Rep_context
 
   // like |deformation_terms|; caller multiplies returned coefficients by $1-s$
   sl_list<std::pair<StandardRepr,int> > twisted_deformation_terms
-    (blocks::common_block& block, ext_block::ext_block& eblock,
-     BlockElt y, // in numbering of |block|, not |eblock|
-     const block_modifier& bm, const RatWeight& gamma);
-#if 0
-  SR_poly twisted_deformation_terms (unsigned long sr_hash) const;
-  // once a parameter has been entered, we can compute this without a block
-#endif
+    (StandardRepr z); // by value
 
   std::vector<StandardReprMod> Bruhat_below
   (const common_context& ctxt, const StandardReprMod& init) const;

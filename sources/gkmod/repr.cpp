@@ -639,25 +639,25 @@ void Rep_context::deform_readjust(StandardRepr& z) const
 
   // the following are non-|const|, and modified in the loop below
   Weight lr = lambda_rho(z);
-  KGBElt& x = z.x_part; // the |z.x_part| will be modified in-place
+  KGBElt& x = z.x_part; // so |z.x_part| will be modified in-place
   Ratvec_Numer_t& numer = // and |z.infinitesimal_char| as well
     z.infinitesimal_char.numerator();
 
-  { weyl::Generator s;
+  { weyl::Generator s; // this needs to survive the |for|, for |while| condition
     do
       for (s=0; s<rd.semisimple_rank(); ++s)
 	if (kgb().status(s,x) == gradings::Status::Complex)
 	{
 	  auto eval = rd.simpleCoroot(s).dot(numer); // needed for sign only
 	  if (eval<0)
-	  {
+	  { // we have crossed a complex simple coroot hyperplane
 	    rd.simple_reflect(s,numer); // complex reflection of |gamma|
 	    rd.simple_reflect(s,lr,1);
 	    x = kgb().cross(s,x);
 	    break; // out of the loop |for(s)|
 	  }
 	  else if (eval==0 and kgb().isDescent(s,x))
-	  { // here |numer| will be unchanged
+	  { // we are on a C- simple coroot hyperplane; |numer| will not change
 	    rd.simple_reflect(s,lr,1);
 	    x = kgb().cross(s,x);
 	    break; // out of the loop |for(s)|: other complex descents possible
@@ -1400,7 +1400,7 @@ sr_term_list Rep_context::finals_for(StandardRepr z) const
   return result;
 } // |Rep_context::finals_for| a |StandardRepr|
 
-// function to consert |finals_for| output to |SR_poly| for Atlas user
+// function to convert |finals_for| output to |SR_poly| for Atlas users
 SR_poly Rep_context::expand_final (StandardRepr z) const
 {
   auto terms = finals_for(std::move(z));
@@ -2092,99 +2092,6 @@ std::vector<BlockElt_pol> contributions
   return result;
 } // |contributions|, extended block
 
-sl_list<std::pair<StandardRepr,int> > Rep_table::deformation_terms
-  ( blocks::common_block& block, const BlockElt y,
-    const block_modifier& bm, const RatWeight& gamma)
-{ assert(y<block.size()); // and |y| is final, see |assert| below
-  assert(is_dominant_ratweight(root_datum(),gamma));
-
-  sl_list<std::pair<StandardRepr,int> > result;
-  if (block.length(y)==0)
-    return result; // easy case, null result
-
-  std::vector<BlockElt_pol> contrib = // precompute to-final mapping up to |y|
-    contributions(block,block.singular(bm,gamma),y);
-  sl_list<BlockElt> finals;
-  for (BlockElt z=0; z<contrib.size(); ++z)
-    if (not contrib[z].empty() and contrib[z].front().first==z)
-      finals.push_front(z); // extract the final block elements in reverse order
-
-  assert(not finals.empty() and finals.front()==y); // otherwise don't call us
-  const kl::KL_table& kl_tab =
-    block.KL_tab(&KL_poly_hash,y+1); // fill silently up to |y|
-
-  std::unique_ptr<unsigned int[]> index // a sparse array, map final to position
-    (new unsigned int [block.size()]); // unlike |std::vector| do not initialise
-
-  unsigned pos=0;
-  for (auto z : finals)
-    index[z]=pos++;
-
-  // since we evaluate at $s=-1$ eventually, we can use integer coefficients
-  std::vector<int> acc(finals.size(),0);
-  std::vector<int> remainder(finals.size(),0); // coeff.s by |finals| position
-  remainder.front()=1; // we initialised remainder = 1*sr_y
-  auto y_parity=block.length(y)%2;
-
-  pos=0;
-  // basically |for(BlockElt z:finals)|, but |pos| needs increment on |continue|
-  for (auto it=finals.begin(); not finals.at_end(it); ++it,++pos)
-  {
-    const int c_cur = remainder[pos]; // coefficient of |z| in |remainder|
-    if (c_cur==0)
-      continue;
-    const BlockElt z=*it; // element |pos| of |finals|; value decreases in loop
-    const bool contribute = block.length(z)%2!=y_parity;
-    for (BlockElt x=z+1; x-->0; ) // for |x| from |z| down to |0| inclusive
-    {
-      const kl::KLPol& pol = kl_tab.KL_pol(x,z); // regular KL polynomial
-      int eval = 0;
-      for (polynomials::Degree d=pol.size(); d-->0; )
-	eval = static_cast<int>(pol[d]) - eval; // evaluate at $q = -1$
-      if (eval==0)
-	continue; // polynomials with $-1$ as root do not contribute; skip
-      if ((block.length(z)-block.length(x))%2!=0) // when |l(z)-l(x)| odd
-	eval=-eval; // flip sign (do alternating sum of KL column at |-1|)
-      for (auto jt=contrib[x].wcbegin(); not contrib[x].at_end(jt); ++jt)
-      {
-	auto j=index[jt->first]; // position where |P(x,z)| contributes
-	assert(j>=pos); // triangularity of KLV polynomials
-	int c =c_cur*eval*jt->second;
-	remainder[j] -= c;
-	if (contribute) // optimisation will apply loop unswitching to this test
-	  acc[j] += c; // here we contribute
-      }
-    }
-    assert(remainder[pos]==0); // check relation of being inverse
-  }
-
-/*
-   Transform coefficients of |acc| to polynomial |result|, taking into account
-   the differences of |orientation_number| values between |y| and (current) |x|.
-
-   The following could be done inside the previous loop at the end of its body,
-   since |acc[pos]| has its definitive value after the iteration for |pos|.
-   However we keep loops separate to maybe increase locality of the one above.
-*/
-  {
-    const unsigned int orient_y = orientation_number(block.sr(y,bm,gamma));
-
-    auto it=finals.begin();
-    for (const int c : acc) // accumulator |acc| runs parallel to |finals|
-    {
-      const auto z = *it; ++it;
-      if (c!=0) // test must follow |++it| !
-      {
-	const auto sr_z = block.sr(z,bm,gamma);
-	auto coef = c*arithmetic::exp_i(orient_y-orientation_number(sr_z));
-	result.emplace_back(sr_z,coef);
-      }
-    }
-    assert(it==finals.end());
-  }
-
-  return result;
-} // |deformation_terms|, common block version
 
 // a function trying to take advantage of a height bound; its milage varies
 sl_list<SR_poly::value_type> Rep_table::block_deformation_to_height
@@ -2449,7 +2356,107 @@ simple_list<std::pair<BlockElt,kl::KLPol> >
   return result;
 } // |Rep_table::KL_column|
 
+sl_list<std::pair<StandardRepr,int> >
+  Rep_table::deformation_terms(StandardRepr sr)
+{
+  deform_readjust(sr); // necessary to ensure the following |assert| will hold
+  assert(is_final(sr)); // in particular implies that |sr.gamma())| is dominant
 
+  BlockElt cur; block_modifier bm; auto& block = lookup(sr,cur,bm);
+  assert(cur<block.size());
+  assert((involution_table().matrix(kgb().inv_nr(block.x(cur)))*bm.shift
+	 +bm.shift).is_zero());
+  const auto& gamma = sr.gamma();
+
+  sl_list<std::pair<StandardRepr,int> > result;
+  if (block.length(cur)==0)
+    return result; // easy case, null result
+
+  std::vector<BlockElt_pol> contrib = // precompute to-final mapping up to |cur|
+    contributions(block,block.singular(bm,gamma),cur);
+  sl_list<BlockElt> finals;
+  for (BlockElt z=0; z<contrib.size(); ++z)
+    if (not contrib[z].empty() and contrib[z].front().first==z)
+      finals.push_front(z); // extract the final block elements in reverse order
+
+  assert(not finals.empty() and finals.front()==cur);
+  const kl::KL_table& kl_tab =
+    block.KL_tab(&KL_poly_hash,cur+1); // fill silently up to |cur|
+
+  std::unique_ptr<unsigned int[]> index // a sparse array, map final to position
+    (new unsigned int [block.size()]); // unlike |std::vector| do not initialise
+
+  unsigned pos=0;
+  for (BlockElt z : finals)
+    index[z]=pos++;
+
+  // since we evaluate at $s=-1$ eventually, we can use integer coefficients
+  std::vector<int> acc(finals.size(),0);
+  std::vector<int> remainder(finals.size(),0); // coeff.s by |finals| position
+  remainder.front()=1; // we initialised remainder = 1*sr_y
+  auto cur_parity=block.length(cur)%2;
+
+  pos=0;
+  // basically |for(BlockElt z:finals)|, but |pos| needs increment on |continue|
+  for (auto it=finals.begin(); not finals.at_end(it); ++it,++pos)
+  {
+    const int c_z = remainder[pos]; // coefficient of |-it| in |remainder|
+    if (c_z==0)
+      continue;
+    const BlockElt z=*it; // element |pos| of |finals|; value decreases in loop
+    const bool contribute = block.length(z)%2!=cur_parity;
+    for (BlockElt x=z+1; x-->0; ) // for |x| from |z| down to |0| inclusive
+    {
+      const kl::KLPol& pol = kl_tab.KL_pol(x,z); // regular KL polynomial
+      int eval = 0;
+      for (polynomials::Degree d=pol.size(); d-->0; )
+	eval = static_cast<int>(pol[d]) - eval; // evaluate at $q = -1$
+      if (eval==0)
+	continue; // polynomials with $-1$ as root do not contribute; skip
+      if ((block.length(z)-block.length(x))%2!=0) // when |l(z)-l(x)| odd
+	eval=-eval; // flip sign (do alternating sum of KL column at |-1|)
+      for (auto jt=contrib[x].wcbegin(); not contrib[x].at_end(jt); ++jt)
+      {
+	auto j=index[jt->first]; // position where |P(x,z)| contributes
+	assert(j>=pos); // triangularity of KLV polynomials
+	int c =c_z*eval*jt->second;
+	remainder[j] -= c;
+	if (contribute) // optimisation will apply loop unswitching to this test
+	  acc[j] += c; // here we contribute
+      }
+    }
+    assert(remainder[pos]==0); // check relation of being inverse
+  }
+
+/*
+   Transform coefficients of |acc| to polynomial |result|, taking into account
+   the differences of |orientation_number| values between |z| and |cur|.
+
+   The following could be done inside the previous loop at the end of its body,
+   since |acc[pos]| has its definitive value after the iteration for |pos|.
+   However we keep loops separate to maybe increase locality of the one above.
+*/
+  {
+    const unsigned int orient_cur = orientation_number(block.sr(cur,bm,gamma));
+
+    auto it = acc.begin(); // accumulator |acc| runs parallel to |finals| below
+    for (const BlockElt z : finals)
+    {
+      const int c = *it++;
+      if (c!=0) // test must follow |++it| !
+      {
+	const auto sr_z = block.sr(z,bm,gamma);
+	auto coef = c*arithmetic::exp_i(orient_cur-orientation_number(sr_z));
+	result.emplace_back(sr_z,coef);
+      }
+    }
+    assert(it==acc.end());
+  }
+
+  return result;
+} // |deformation_terms|
+
+// recursively compute full deformation contributions on straight line to $\nu=0$
 const deformation_unit& Rep_table::deformation(StandardRepr z)
 {
   assert(is_final(z));
@@ -2465,26 +2472,16 @@ const deformation_unit& Rep_table::deformation(StandardRepr z)
 
   interpreter::check_interrupt(); // make this recursive function interruptible
 
-  KT_nr_pol P;
-  // now we must compute and set |result.def_contrib| before returning
+  KT_nr_pol P; // accumulator for $K$-types produced by deformation
   RatNumList rp=reducibility_points(z);
   // working towards $\nu=0$ might improve chances for reusage of early results:
   for (unsigned i=rp.size(); i-->0; )
-  {
-    StandardRepr zi = scale(z,rp[i]);
-    deform_readjust(zi); // necessary to ensure the following |assert| will hold
-    assert(is_final(zi)); // ensures that |deformation_terms| won't refuse
-    BlockElt new_z; block_modifier bm;
-    auto& block = lookup(zi,new_z,bm);
-    assert((involution_table().matrix(kgb().inv_nr(block.x(new_z)))*bm.shift
-	    +bm.shift).is_zero());
-    for (auto& term : deformation_terms(block,new_z,bm,zi.gamma()))
+    for (auto& term : deformation_terms(scale(z,rp[i])))
     {
       const deformation_unit& def = deformation(term.first); // recursion
       P.add_multiple(def.LKTs(),term.second);
       P.add_multiple(def.deformation_contribution(),2*term.second);
     }
-  }
 
   pool[h].set_def_contrib(std::move(P));
   return pool[h];
@@ -2635,16 +2632,28 @@ SR_poly Rep_table::twisted_KL_column_at_s(StandardRepr sr)
   return result;
 } // |Rep_table::twisted_KL_column_at_s|
 
-sl_list<std::pair<StandardRepr,int> > Rep_table::twisted_deformation_terms
-    (blocks::common_block& block, ext_block::ext_block& eblock,
-     BlockElt y, // in numbering of |block|, not |eblock|
-     const block_modifier& bm, const RatWeight& gamma)
-{
-  assert(eblock.is_present(y));
-  const BlockElt y_index = eblock.element(y);
+sl_list<std::pair<StandardRepr,int> >
+  Rep_table::twisted_deformation_terms(StandardRepr sr)
+{ // contrary to |deformation_terms|, adjusting to final is caller's duty
+  assert(is_final(sr));
+  BlockElt cur; block_modifier bm; auto& block = lookup(sr,cur,bm);
+
+#ifndef NDEBUG
+  {
+    auto rep = block.representative(cur);
+    shift(bm.shift,rep);
+    transform<false>(bm.w,rep);
+    assert(rep==StandardReprMod::mod_reduce(*this,sr));
+  }
+#endif
+  auto& eblock = block.extended_block(bm,&poly_hash);
+
+  assert(eblock.is_present(cur));
+  const BlockElt y = eblock.element(cur);
+  const auto& gamma = sr.gamma();
 
   sl_list<std::pair<StandardRepr,int> > result;
-  if (block.length(y)==0)
+  if (block.length(cur)==0)
     return result; // easy case, null result
 
   RankFlags singular_orbits; // flag singulars among orbits
@@ -2660,13 +2669,13 @@ sl_list<std::pair<StandardRepr,int> > Rep_table::twisted_deformation_terms
   }
 
 
-  auto contrib = repr::contributions(eblock,singular_orbits,y_index);
+  auto contrib = repr::contributions(eblock,singular_orbits,y);
   sl_list<BlockElt> finals; // these have numbering for |eblock|!
   for (BlockElt z=0; z<contrib.size(); ++z)
     if (not contrib[z].empty() and contrib[z].front().first==z)
       finals.push_front(z); // accumulate in reverse order
 
-  const auto& kl_tab = eblock.kl_table(&poly_hash,y_index+1);
+  const auto& kl_tab = eblock.kl_table(&poly_hash,y+1);
 
 
   std::unique_ptr<unsigned int[]> index // a sparse array, map final to position
@@ -2680,17 +2689,17 @@ sl_list<std::pair<StandardRepr,int> > Rep_table::twisted_deformation_terms
   std::vector<int> acc(finals.size(),0);
   std::vector<int> remainder(finals.size(),0); // coeff.s by |survivor| position
   remainder.front()=1; // we initialised remainder = 1*sr_y
-  auto y_parity=block.length(y)%2;
+  auto cur_parity=block.length(cur)%2;
 
   pos=0;
   // basically |for(BlockElt z:finals)|, but |pos| needs increment on |continue|
   for (auto it=finals.begin(); not finals.at_end(it); ++it,++pos)
   {
-    const int c_cur = remainder[pos]; // coefficient of |z| in |remainder|
-    if (c_cur==0)
+    const int c_z = remainder[pos]; // coefficient of |*it| in |remainder|
+    if (c_z==0)
       continue;
     const BlockElt z=*it; // element |pos| of |finals|; value decreases in loop
-    const bool contribute = block.length(eblock.z(z))%2!=y_parity;
+    const bool contribute = block.length(eblock.z(z))%2!=cur_parity;
     for (auto x : kl_tab.nonzero_column(z))
     { int val = 0;
       ext_kl::Pol P = kl_tab.P(x,z);
@@ -2704,7 +2713,7 @@ sl_list<std::pair<StandardRepr,int> > Rep_table::twisted_deformation_terms
       {
 	auto j=index[jt->first]; // position where |P(x,z)| contributes
 	assert(j>=pos); // triangularity of KLV polynomials
-	int c =c_cur*val*jt->second;
+	int c =c_z*val*jt->second;
 	remainder[j] -= c;
 	if (contribute) // optimisation will apply loop unswitching to this test
 	  acc[j] += c; // here we contribute
@@ -2713,55 +2722,26 @@ sl_list<std::pair<StandardRepr,int> > Rep_table::twisted_deformation_terms
     assert(remainder[pos]==0); // check relation of being inverse
   }
   {
-    const unsigned int orient_y = orientation_number(block.sr(y,bm,gamma));
+    const unsigned int orient_cur = orientation_number(block.sr(cur,bm,gamma));
 
-    auto it=acc.begin();
-    for (const int f : finals) // accumulator |acc| runs parallel to |finals|
+    auto it = acc.begin(); // accumulator |acc| runs parallel to |finals| below
+    for (const BlockElt f : finals)
     {
       const int c = *it++;
-      if (c==0)
-	continue;
-      const auto sr_z =
-	block.sr(eblock.z(f),bm,gamma); // renumber |f| to |block|
-
-      auto coef = c*arithmetic::exp_i(orient_y-orientation_number(sr_z));
-      result.emplace_back(sr_z,coef);
+      if (c!=0)
+      {
+	const auto sr_zf =
+	  block.sr(eblock.z(f),bm,gamma); // renumber |f| to |block|
+	auto coef = c*arithmetic::exp_i(orient_cur-orientation_number(sr_zf));
+	result.emplace_back(sr_zf,coef);
+      }
     }
     assert(it==acc.end());
   }
 
   return result;
-} // |twisted_deformation_terms(blocks::common_block&,...)|
+} // |twisted_deformation_terms|
 
-#if 0
-SR_poly Rep_table::twisted_deformation_terms (unsigned long sr_hash)
-{ // the |StandardRepr| |hash[sr_hash]| is necessarily delta-fixed and final
-  SR_poly result;
-  SR_poly remainder(hash[sr_hash]);
-  auto y_parity=lengths[sr_hash]%2;
-
-  while(not remainder.empty())
-  {
-    auto const& leading = *remainder.cbegin(); // least term is leading term
-    auto h=hash.find(leading.first); // highest term of |remainder|
-    assert(h!=hash.empty); // we remain within the already tabled parameters
-    auto c_cur = leading.second;
-    const SR_poly& KL_cur = twisted_KLV_list[h];
-    remainder.add_multiple(KL_cur,-c_cur);
-    assert(remainder.empty() or hash.find(remainder.cbegin()->first)!=h);
-    if (lengths[h]%2!=y_parity)
-      result.add_multiple(KL_cur,c_cur);
-  }
-  unsigned int orient_y = orientation_number(hash[sr_hash]);
-  for (auto& term : result)
-  {
-    unsigned int orient_express=orient_y-orientation_number(term.first);
-    (term.second*= arithmetic::exp_i(orient_express)).times_1_s();
-  }
-
-  return result;
-} // |twisted_deformation_terms|, version without block
-#endif
 
 const deformation_unit&
   Rep_table::twisted_deformation(StandardRepr z, bool& flip)
@@ -2803,27 +2783,13 @@ const deformation_unit&
   {
     std::pair<StandardRepr,bool> p =
       ext_block::scaled_extended_finalise(*this,z,delta,rp[i]);
-    StandardRepr zi = std::move(p.first);
-    BlockElt index; block_modifier bm;
-    auto& block = lookup(zi,index, bm);
-
-#ifndef NDEBUG
-    {
-      auto rep = block.representative(index);
-      shift(bm.shift,rep);
-      transform<false>(bm.w,rep);
-      assert(rep==StandardReprMod::mod_reduce(*this,zi));
-    }
-#endif
-    auto& eblock = block.extended_block(bm,&poly_hash);
-
-    for (auto&& term :
-	   twisted_deformation_terms(block,eblock,index,bm,zi.gamma()))
+    for (auto&& term : twisted_deformation_terms(std::move(p.first)))
     {
       bool flip_def=p.second; // initialise to flip from scaling |z| by |rp[i]|
       const auto& def =
 	twisted_deformation(term.first,flip_def); // recursion
-      if (flip_def) term.second = -term.second;
+      if (flip_def) // test result of |p.second| altered by |twisted_deformation|
+	term.second = -term.second; // negate if a flip comes out
       P.add_multiple(def.LKTs_at_minus_1(),term.second);
       P.add_multiple(def.twisted_deformation_contribution(),2*term.second);
     }
