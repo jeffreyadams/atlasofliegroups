@@ -994,6 +994,9 @@ partial_block: (Param->[Param]): return partial block as list of parameters
   length. Non-final parameters are omitted. If the original parameter is final,
   then it will be the last element of the list returned.
 length: (Param->int): the length of a parameter within its block
+  Like the block constructing functions, length here is relative to the
+  integrality root datum. The parameter must be standard, and as this function
+  is invariant under the integral Weyl group, made integrally dominant first.
 block_Hasse: (Param->[Param],mat): block and Hasse diagram of its Bruhat order
   Calling block_Hasse(p) ensures the full block containing the parameter p is
   generated, and returns a list of corresponding parameters, and a matrix

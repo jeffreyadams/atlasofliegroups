@@ -7085,7 +7085,7 @@ void partial_common_block_wrapper(eval_level l)
 @< Local function def...@>=
 void param_length_wrapper(eval_level l)
 { shared_module_parameter p = get<module_parameter_value>();
-  test_standard(*p,"Cannot determine block for parameter length");
+  test_standard(*p,"Parameter length only defined for standard parameters");
   if (l!=eval_level::no_value)
     push_value(std::make_shared<int_value>(p->rt().length(p->val)));
 }
