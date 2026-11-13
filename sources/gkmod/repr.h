@@ -308,6 +308,8 @@ class Rep_context
   simple_list<std::pair<K_repr::K_type,int> > // unsorted list
     finals_for(K_repr::K_type t) const; // defined in K_repr.cpp
 
+  unsigned short length(StandardRepr z); // length in its block (by value)
+
   // conservative estimate for lowest height that can be obtained from |lambda|
   level height_bound(RatWeight lambda) const; // "projecting to dominant cone"
   // apart from producing a result, these methods also make |t| theta-stable:
@@ -619,9 +621,6 @@ class Rep_table : public Rep_context
   // both defined out of line because of implicit use |common_block| destructor
 
   ext_KL_hash_Table* shared_poly_table () { return &poly_hash; }
-
-  // the |length| method generates a partial block, for best amortised efficiency
-  unsigned short length(StandardRepr z); // by value
 
   // look up block which must be full; if not found construct and swallow crumbs
   blocks::common_block& lookup_full_block

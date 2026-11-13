@@ -1188,6 +1188,42 @@ StandardRepr Rep_context::any_Cayley(const Weight& alpha, StandardRepr z) const
   return z;
 } // |Rep_context::any_Cayley|
 
+unsigned short Rep_context::length(StandardRepr sr)
+{
+  common_context ctxt(*this,sr.gamma());
+  const auto rank = ctxt.subsys().rank();
+  make_dominant(sr,ctxt.subsys()); // ensure KGB info is aligned with block
+  StandardReprMod srm = StandardReprMod::mod_reduce(*this,sr);
+  unsigned short result = 0;
+retry:
+  for (weyl::Generator s=0; s<rank; ++s)
+  { auto stat = ctxt.status(s,srm.x());
+    switch(stat.first)
+    {
+    case gradings::Status::ImaginaryCompact:
+    case gradings::Status::ImaginaryNoncompact:
+      break;
+    case gradings::Status::Complex:
+      if (stat.second) // descent
+      {
+	srm = ctxt.cross(s,srm);
+	++result;
+	goto retry;
+      }
+      break;
+    case gradings::Status::Real:
+      if (ctxt.is_parity(s,srm))
+      {
+	srm = ctxt.down_Cayley(s,srm);
+	++result;
+	goto retry;
+      }
+    } // |switch(stat.first)|
+  } // |for(s)|
+
+  return result;
+}
+
 StandardRepr Rep_context::inner_twisted(StandardRepr z) const
 {
   make_dominant(z);
@@ -1525,15 +1561,6 @@ Rep_table::Rep_table(RealReductiveGroup &G)
 , KTF_table()
 {}
 Rep_table::~Rep_table() = default;
-
-unsigned short Rep_table::length(StandardRepr sr)
-{
-  make_dominant(sr); // length should not change in equivalence class
-  BlockElt z;
-  block_modifier bm; // unused, but obligatory as argument
-  auto & block = lookup(sr,z,bm); // construct partial block
-  return block.length(z);
-}
 
 
 /* Add a full block, while taking care to absorb any existing contained partial
