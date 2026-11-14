@@ -623,7 +623,7 @@ void Rep_context::to_singular_canonical(RankFlags gens, StandardRepr& z) const
 { // simply-singular coroots are simple, so no need to construct a subsystem
   TwistedInvolution tw = kgb().involution(z.x_part); // copy to be modified
   complex_crosses(z,Weyl_group().element(inner_class().canonicalize(tw,gens)));
-  assert(tw == kgb().involution(z.x_part));
+  assert(tw == kgb().involution(z.x_part)); // coherent changes to |tw| and |z|
 }
 
 /*  Make dominant and descend though any singular complex descents
@@ -668,6 +668,7 @@ void Rep_context::deform_readjust(StandardRepr& z) const
   z.y_bits = involution_table().y_pack(kgb().inv_nr(x),lr);
 } // |deform_readjust|
 
+// make dominant then move to an elected involution in complex singular orbit
 // this also ensures a chosen singular-complex minimum when there are multiple
 // but that only arises when singular-real descents exist (not so in deformation)
 void Rep_context::normalise(StandardRepr& z) const
@@ -1924,7 +1925,7 @@ void Rep_table::block_erase (bl_it pos)
 blocks::common_block& Rep_table::lookup_full_block
   (StandardRepr& sr,BlockElt& which, block_modifier& bm)
 {
-  make_dominant(sr); // without this we would not be in any valid block
+  make_dominant(sr); // ensure |sr.x_part| has the right value
   auto srm = StandardReprMod::mod_reduce(*this,sr); // modulo $X^*$
   locator loc;
   auto rp = Reduced_param::reduce(*this,srm,sr.gamma(),loc); // sets |loc|
@@ -1957,7 +1958,7 @@ blocks::common_block& Rep_table::lookup_full_block
 blocks::common_block& Rep_table::lookup
   (StandardRepr& sr,BlockElt& which, block_modifier& bm)
 {
-  normalise(sr); // gives a valid block, and smallest partial block
+  make_dominant(sr); // same reason as for full block case
 
   auto srm = StandardReprMod::mod_reduce(*this,sr); // modulo $X^*$
   locator loc;
