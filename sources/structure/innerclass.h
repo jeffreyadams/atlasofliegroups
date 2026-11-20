@@ -232,6 +232,7 @@ class InnerClass
   // a general repository for involutions, organised by conjugacy class
   Cartan_orbits C_orb;
 
+  // a repository of information of integral subsystems of fund. alcove facets
   using integral_hash = HashTable<subsystem::integral_datum_entry,unsigned>;
   subsystem::integral_datum_entry::Pooltype integral_pool;
   integral_hash int_hash;
@@ -500,6 +501,8 @@ class InnerClass
   { return canonicalize
       (sigma,RankFlags(constants::lt_mask[semisimple_rank()])); }
 
+  // use affine Weyl group to move |gamma| to fundamental alcove, recording path
+  // used in |loc|, and return item characterising integrality datum of image
   subsystem::integral_datum_item& int_item (RatWeight gamma, repr::locator& loc);
   // same when |loc| has already been computed (pass just |loc.int_sys_nr|)
   const subsystem::integral_datum_item& int_item (unsigned int int_sys_nr) const

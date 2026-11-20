@@ -55,7 +55,7 @@ StandardReprMod StandardReprMod::mod_reduce
   (const Rep_context& rc, const StandardRepr& sr)
 {
   KGBElt x = sr.x();
-  auto gam_lam=sr.gamma()-rho(rc.root_datum())-rc.lambda_rho(sr);
+  auto gam_lam = sr.gamma() - rho(rc.root_datum()) - rc.lambda_rho(sr);
   rc.involution_table().real_unique(rc.kgb().inv_nr(x),gam_lam);
   return StandardReprMod(x,std::move(gam_lam));
 }
@@ -64,7 +64,7 @@ StandardReprMod StandardReprMod::build
   (const Rep_context& rc, KGBElt x, RatWeight gam_lam)
 {
   rc.involution_table().real_unique(rc.kgb().inv_nr(x),gam_lam);
-  return StandardReprMod(x,std::move(gam_lam)); // ctor normalises
+  return StandardReprMod(x,std::move(gam_lam)); // ctor normalizes |gam_lam|
 }
 
 size_t StandardReprMod::hashCode(size_t modulus) const
@@ -98,15 +98,16 @@ codec::codec
       col.block(0,0,col.n_rows(),rank); // chop off part for final zero entries
 }
 
-int_Vector codec::internalise (const RatWeight& gamma) const
+int_Vector codec::internalise (const RatWeight& gamma_lambda) const
 {
-  auto eval = coroots_matrix * gamma.numerator(); // mat * vec -> vec (long)
+  auto eval = // vector of evaluations on the integrally simple coroots
+    coroots_matrix * gamma_lambda.numerator(); // mat * vec -> vec (long)
   if (eval.is_zero())
     return int_Vector(in.n_rows(),0); // maybe save some work here
   for (auto& entry : eval) // denominator was ignored so far; divide by it now
   {
-    assert(entry%gamma.denominator()==0);
-    entry /= gamma.denominator();
+    assert(entry%gamma_lambda.denominator()==0);
+    entry /= gamma_lambda.denominator();
   }
   return in * int_Vector(eval.begin(),eval.end());
 }
@@ -117,19 +118,21 @@ Reduced_param Reduced_param::reduce
    locator& loc)
 { // below |int_item| must set |loc| before argument to |transform| is evaluated
   InnerClass& ic = rc.inner_class();
-  const auto& integral = ic.int_item(gamma,loc); // completely sets |loc|
+  const subsystem::integral_datum_item& integral =
+    ic.int_item(gamma,loc); // ensures |ic| stores result, and also sets |loc|
   rc.transform<true>(loc.w,srm); // move |srm| towards fundamental alcove
-  const auto codec = integral.data(rc.kgb().inv_nr(srm.x()));
-  auto evs = codec.internalise(srm.gamma_lambda());
+  const codec cdc = // aux object to further reduce |srm| to a |Reduced_param|
+    integral.data(rc.kgb().inv_nr(srm.x()));
+  int_Vector evs = cdc.internalise(srm.gamma_lambda());
   unsigned int reduction = 0; // mixed radix representation of remainders
-  for (unsigned int i=0; i<codec.diagonal.size(); ++i)
-  { auto d = codec.diagonal[i];
+  for (unsigned int i=0; i<cdc.diagonal.size(); ++i)
+  { auto d = cdc.diagonal[i];
     reduction = d*reduction + arithmetic::remainder(evs[i],d);
   }
   return Reduced_param{ srm.x(), loc.int_syst_nr, reduction };
 }
 
-// here |loc| determines alcove, and is unchanged; otherwise like |reduce|
+// here alcove already recorded in |loc| is used; otherwise is like |reduce|
 Reduced_param Reduced_param::co_reduce
   (const Rep_context& rc, StandardReprMod srm, const locator& loc)
 { rc.transform<true>(loc.w,srm);
@@ -293,14 +296,14 @@ StandardReprMod Rep_context::inner_twisted(const StandardReprMod& z) const
    integral system attitude and producing the same |Reduced_param|, that their
    coroot evaluations at some integral roots differ; however the integral coroot
    evaluation of the difference of their $\gamma-\lambda$ must must lie in the
-   latter lattice image. The function |theta_1_preimage| makes this explicit:
+   latter lattice image. The function |im_theta_1_correction| makes this explicit:
    given such a difference |diff|, it produces a weight in the image of
    $1-\theta$ that has identical integral coroot evaluations as |diff|.
  */
 
 // fixed choice in |(1-theta)X^*| of element given integral coroots evaluations
 // uses idempotence for any |codec| of: (out*.) o (. / diagonal) o internalise
-Weight Rep_context::theta_1_preimage (const RatWeight& diff, const codec& cd)
+Weight Rep_context::im_theta_1_correction (const RatWeight& diff, const codec& cd)
   const
 {
   auto eval_v = cd.internalise(diff);
@@ -316,7 +319,7 @@ Weight Rep_context::theta_1_preimage (const RatWeight& diff, const codec& cd)
   }
 
   return cd.out * eval_v;
-} // |theta_1_preimage|
+} // |im_theta_1_correction|
 
 // difference in $\gamma-\lambda$ from |srm0| with respect to that of |srm1|,
 // for representatives of |srm0| and |srm1| with identical integral evaluations
@@ -324,12 +327,12 @@ RatWeight Rep_context::make_diff_integral_orthogonal
   (const RatWeight& gamlam, const StandardReprMod& srm) const
 {
   RatWeight result = gamlam - srm.gamma_lambda();
-  if (not result.is_zero()) // optimize out a fairly frequent case
-  {
+  if (not result.is_zero()) // optimize the fairly frequent zero difference case
+  { // now ensure |result| is orthogonal to integral system
     InvolutionNbr inv = kgb().inv_nr(srm.x());
-    const auto cd = inner_class().integrality_codec(srm.gamma_lambda(),inv);
-    result -= theta_1_preimage(result,cd); // ensure orthogonal to integ. sys
-    assert((cd.coroots_matrix*result).is_zero()); // check that it was done
+    const codec cdc = inner_class().integrality_codec(srm.gamma_lambda(),inv);
+    result -= im_theta_1_correction(result,cdc);
+    assert((cdc.coroots_matrix*result).is_zero()); // check goal was achieved
   }
   return result;
 } // |make_diff_integral_orthogonal|
@@ -339,9 +342,11 @@ RatWeight Rep_context::make_diff_integral_orthogonal
    applying that to the facet of |srm0| (which has attitude |loc0|) returns (up
    to root translation) the facet of |srm1|, and to return the necessary initial
    shift to |srm0.gamlam| so that after multiplying by |loc1.w| we end up in
-   |srm1.gamlam|; see second |Rep_context::sr| where this procedure is applied.
+   |srm1.gamlam|. This way to generate a |StandardRepr| from a stored block
+   element, a block modifier and a destination infinitesimal character, can be
+   seen in action in the second |Rep_context::sr| (with |block_modifier|) below.
 
-   The permutation |loc1.simple_pi| of simply imaginary roots (due to sorting
+   The permutation |loc1.simple_pi| of simply-integral roots (due to sorting
    them after applying |w|) is also made relative to |srm0|.
  */
 block_modifier Rep_context::make_relative_to
@@ -353,7 +358,7 @@ block_modifier Rep_context::make_relative_to
 
   compose(loc1.simple_pi,Permutation(loc0.simple_pi,-1));
 
-  transform<true>(loc1.w,srm1); // move back to base
+  transform<true>(loc1.w,srm1); // move back to base facet (given by |loc0|)
   return block_modifier
     (make_diff_integral_orthogonal(srm1.gamma_lambda(),srm0),std::move(loc1));
 } // |make_relative_to|
@@ -668,9 +673,14 @@ void Rep_context::deform_readjust(StandardRepr& z) const
   z.y_bits = involution_table().y_pack(kgb().inv_nr(x),lr);
 } // |deform_readjust|
 
-// make dominant then move to an elected involution in complex singular orbit
-// this also ensures a chosen singular-complex minimum when there are multiple
-// but that only arises when singular-real descents exist (not so in deformation)
+/* Make dominant, then move to an elected minumum of its singular complex
+   cross-orbit (in the absence of singular real descents, the minimum is unique).
+   The latter is achieved by first moving to a special element in cross-orbit
+   using |to_singular_canonical|, then to a minimum using |complex_descent_w|.
+
+   This is the best normalisation we can do for general standard parameters
+   without changing the number of parameters involved, as |finals_for| does.
+*/
 void Rep_context::normalise(StandardRepr& z) const
 {
   make_dominant(z);
@@ -1841,7 +1851,8 @@ void Rep_table::append_block_containing
   }
 } // |Rep_table::append_block_containing|
 
-// after incorporating data from |subs|, append |tail| singleton to |this->block_list|
+// after incorporating data from |subs|, append the |tail| singleton to
+// |this->block_list|, and extend |place| table for any new block elements
 void Rep_table::swallow_then_append_singleton
   (const sl_list<sub_triple>& subs, const locator& loc,
    sl_list<located_block>&& tail)
@@ -1928,21 +1939,22 @@ blocks::common_block& Rep_table::lookup_full_block
   make_dominant(sr); // ensure |sr.x_part| has the right value
   auto srm = StandardReprMod::mod_reduce(*this,sr); // modulo $X^*$
   locator loc;
-  auto rp = Reduced_param::reduce(*this,srm,sr.gamma(),loc); // sets |loc|
+  auto rp = // a value only used for hashing block elements up to W-equivalence
+    Reduced_param::reduce(*this,srm,sr.gamma(),loc); // sets |loc|, leaves |srm|
 
   auto h = reduced_hash.find(rp);
   if (h!=reduced_hash.empty and place[h].first->first.is_full())
   { // then we can return a looked-up block, suitably modified
-    auto& block_loc = *place[h].first;
-    auto& block = block_loc.first;
-    assert(block.is_full());
+    located_block& block_loc = *place[h].first; // stored FA block and locator
+    common_block& block = block_loc.first;
+    assert(block.is_full()); // this was just tested
     auto stored_srm = block.representative(which = place[h].second);
     bm = make_relative_to(stored_srm,block_loc.second, srm,std::move(loc));
     return block; // use block of related |StandardReprMod| as ours
   }
 
   // now first generate and add a new full block (swallowing any older ones)
-  add_block(srm,loc);
+  add_block(srm,loc); // this stores the block and locator in |place|
   h = reduced_hash.find(rp); // block containing |srm| is now present
   assert(h<place.size());
   which = place[h].second;
@@ -2889,7 +2901,7 @@ StandardReprMod common_context::cross
   pos_neg &= i_tab.real_roots(kgb().inv_nr(z.x())); // only real roots for |z|
   gamma_lambda -= root_sum(full_datum,pos_neg); // correction for $\rho_r$'s
   subsys().simple_reflect(s,gamma_lambda.numerator()); // integrally simple
-  return repr::StandardReprMod::build(rc(),new_x,gamma_lambda);
+  return StandardReprMod::build(rc(),new_x,gamma_lambda);
 }
 
 // whether integrally simple root |s|, supposed real, is parity for |z|
@@ -2923,7 +2935,7 @@ StandardReprMod common_context::down_Cayley
   real_flip ^= i_tab.real_roots(kgb().inv_nr(new_x));
   pos_neg &= real_flip; // posroots that change real status and map to negative
   gamma_lambda += root_sum(full_datum,pos_neg); // correction of $\rho_r$'s
-  return repr::StandardReprMod::build(rc(),new_x,gamma_lambda);
+  return StandardReprMod::build(rc(),new_x,gamma_lambda);
 }
 
 StandardReprMod common_context::up_Cayley
@@ -2954,7 +2966,7 @@ StandardReprMod common_context::up_Cayley
   if ((eval+rho_r_corr)%2==0) // parity condition says it should be 1
     gamma_lambda += RatWeight(subsys().simple_root(s),2); // add half-alpha
 
-  return repr::StandardReprMod::build(rc(),new_x,gamma_lambda);
+  return StandardReprMod::build(rc(),new_x,gamma_lambda);
 }
 
 
