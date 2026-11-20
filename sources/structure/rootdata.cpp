@@ -469,8 +469,8 @@ RootNbrSet RootSystem::simple_root_set() const
 RootNbrSet RootSystem::fundamental_alcove_walls() const
 {
   BitMap lowest_roots = posroot_set();
-  lowest_roots.take_complement();
-  for (weyl::Generator i = 0; i<rank(); ++i)
+  lowest_roots.take_complement(); // start with set of all negative roots
+  for (weyl::Generator i = 0; i<rank(); ++i) // filter out the non-lowest ones
     lowest_roots &= min_coroots_for(posRootNbr(i));
   return lowest_roots | simple_root_set();
 }

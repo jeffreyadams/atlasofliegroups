@@ -391,7 +391,7 @@ class common_block : public Block_base
 
   // flag among |simply_integrals| those that are actually singular for |gamma|
   RankFlags singular (const RatWeight& gamma) const;
-  RankFlags singular // flag among |simply_ints(bm)| ones that are singular for |gamma|
+  RankFlags singular // the same, but among |simply_ints(bm)|
     (const repr::block_modifier& bm, const RatWeight& gamma) const;
 
   // with |gamma| unknown, only the difference |gamma-lambda| is meaningful

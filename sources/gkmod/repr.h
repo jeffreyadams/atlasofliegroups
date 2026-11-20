@@ -110,9 +110,9 @@ class StandardRepr
 }; // |class StandardRepr|
 
 /*
-  A variation, representing |StandardRepr| up to parallel shift |gamma|,|lambda|
-  which suffices for block construction, and given |gamma| we can easily
-  reconstruct a full |StandardRepr|.
+  A variation, representing |StandardRepr| up to parallel shift of |gamma|
+  and |lambda|, by retaining only their difference; this suffices for block
+  construction. Given |gamma| we can easily reconstruct a full |StandardRepr|.
 
   There is always such a representative with |lambda=rho|, and the value that
   |gamma| has for that representative represents |rho+gamma-lambda| for
@@ -153,12 +153,59 @@ class StandardReprMod
   size_t hashCode(size_t modulus) const; // this one ignores $X^*$ too
 }; // |class StandardReprMod|
 
-// hashable type for |StandardReprMod| up to shift orthogonal to integral system
-// This is the most reduced for of a parameter for block computation purposes
+/*
+  Now follows the most reduced form of a parameter still representing its block
+  type. Once |gamma| is made dominant, the value of |x| is kept as-is. Then
+  reduction to |StandardReprMod| ignores parallel shifts within $X^*$ to |gamma|
+  and |lambda|, retaining only their difference. We then use the $W$-action (on
+  both components of a |StandardReprMod|) to make the integrality datum one of a
+  fairly small set of possibilities, each attached to a facet of the fundamental
+  alcove, to avoid storing many similar blocks of the same type. (There could
+  still be some redundancy, as pairs of facets that are not $W$-conjugate may
+  have integrality data that are.) The facet chosen is the one meeting the
+  affine $W$-orbit of |gamma| (we cannot use the |gamma_lambda| value of the
+  |StandardReprMod| instead, even though it has the same integrality datum as
+  |gamma|, because that might make the facet change within a block, which we do
+  not want.) Once |srm| is transformed to |srm0| having an integrality datum
+  associated to the fundamental alcove, we want to ignore in the |gamlam| value
+  of |srm0| any change orthogonal to that integrality datum, as well as
+  translations in the image lattice $(1-\theta_x)(X^*)$ (because $\lambda$ is a
+  coset for that lattice); this is obtained by just taking the evaluations of
+  the simply-integral coroots on |gamlam|, and modding out by such evaluations
+  for mentioned image lattice. The |codec| auxiliary structure helps performing
+  this final reduction for a given facet.
+
+  The way this functions then will be as follows. Given a |StandardRepr sr|, we
+  determine on one hand its |StandardReprMod srm|, and on the other hand (from
+  just |gamma|) a facet of the fundamental alcove and a $w\in{W}$ that will
+  transform, up to a translation by an element of the root lattice, that facet
+  into the one containing |gamma| (we can take $w$ minimal, so that for any
+  reduced expression, the successive actions of the generators on the facet
+  never stabilise it). That facet gives an integrality datum that is or gets
+  stored in the inner class, and whose index |int_sys_nr| is recorded. Then we
+  act on |srm| by $w^{-1}$, giving a |srm0| with components |x| and |gamlam|,
+  for the latter of which we take evaluations on the simply-integral coroots for
+  the facet, and then reduce the resulting vector modulo the appropriate
+  sublattice we obtain a small integer |evs_reduced|. Those elements define a
+  |Reduced_param|, which serves to identify a set of parameters that can share a
+  stored block. To actually construct a |common_block|, we still need an actual
+  |StndardReprMod| such as |srm| or |srm0|. For the block constructed or
+  reconstructed for |srm|, we need to transform the integral system by $w$.
+
+  It must be noted that it can happen that different elements of the same block
+  only differ in their $y$s, and by a vector orthogonal to the integral system.
+  In such a case these block elements give identical |Reduced_param| values. For
+  this reason we cannot use |Reduced_param| to identify elements in a
+  constructed block (in |common_block| one uses |StandardReprMod| instead). If,
+  for a pair of parameters in the same block with identical |Reduced_param| one
+  would reconstruct a block for each, they would be at identical positions in
+  isomorphic blocks, but their reconstructed |gamlam| values would still
+  distinguish them, and determine a non trivial isomorphism between the blocks.
+*/
 class Reduced_param
 {
   KGBElt x;
-  unsigned int int_sys_nr;
+  unsigned int int_sys_nr; // of integrality system of FA facet, in |InnerClass|
   unsigned int evs_reduced; // encodes |codec.internalise(gamlam) mod lattice|
 
   Reduced_param(KGBElt x, unsigned int i, unsigned int v)
@@ -184,9 +231,13 @@ public:
 }; // |class Reduced_param|
 
 /*
- A |codec| structure helps reducing |StandardReprMod| values to |Reduced_param|.
- Instances are constructed once the integral system has been determined, giving
- a |subsystem::integral_datum_item| (that can be stored in the inner class),
+ A |codec| structure helps reducing |StandardReprMod| values to |Reduced_param|,
+ once it has been transformed in such a way that |gamma| lies in the FA. The
+ reduction involves encoding the vector of (by definition integral) evaluations
+ of |gamma_lambda| on the integally simple coroots to a small integer |evs|
+ representing its coset modulo $(1-\theta)X^*$. Instances of |codec| are
+ constructed once the integral system at the fund. alcove has been determined,
+ giving a |subsystem::integral_datum_item| (to be stored in the inner class),
  whose |data| method builds a |codec| for the integral system and involution.
 
  Below, |in| will transform weights in a manner depending only on their coroot
@@ -205,7 +256,7 @@ public:
 */
 struct codec
 {
-  const int_Matrix coroots_matrix;
+  const int_Matrix coroots_matrix; // integrally simple coroots are its rows
   std::vector<int> diagonal; // inv.factors for $N$ inside $-1$ eigenlattice
   int_Matrix in, out;     // see above; |in*coroots_matrix*out == diagonal|
   codec
@@ -213,8 +264,8 @@ struct codec
      InvolutionNbr inv,
      const int_Matrix& int_simp_coroots);
 
-  // main method, compacts |gamma| (with proper integrality) to quotient element
-  int_Vector internalise (const RatWeight& gamma) const;
+  // main method, compacts |gamma_lmbda| (with proper integrality) to quotient
+  int_Vector internalise (const RatWeight& gamma_lambda) const;
 }; // |struct codec|
 
 // This class stores the information necessary to interpret a |StandardRepr|
@@ -403,7 +454,8 @@ class Rep_context
 
   simple_list<std::pair<StandardRepr,int> >  // unsorted list
     finals_for (StandardRepr z) const; // like |finals_for| K-type (by value)
-  SR_poly expand_final(StandardRepr z) const; // the same, as |SR_poly| (by value)
+  // provide the same information as |finals_for|, but represented as |SR_poly|:
+  SR_poly expand_final(StandardRepr z) const; // (by value)
 
   Weight to_simple_shift(InvolutionNbr theta, InvolutionNbr theta_p,
 			 RootNbrSet pos_to_neg) const; // |pos_to_neg| by value
@@ -423,7 +475,7 @@ class Rep_context
   int theta_plus_1_eval (const K_repr::K_type& t, RootNbr alpha) const;
   // auxiliary for |make_diff_integral_orthogonal|
   // find element in |(1-theta)X^*| with same evaluation on all integral coroots
-  Weight theta_1_preimage (const RatWeight& offset, const codec& cd) const;
+  Weight im_theta_1_correction (const RatWeight& offset, const codec& cd) const;
   RankFlags singular_simples (const StandardRepr& z) const;
   WeylElt complex_descent_w (KGBElt x, RankFlags singulars) const; // in |W|
   // make integrally dominant, with precomputed integral subsystem; return path
@@ -519,12 +571,13 @@ public:
   size_t hashCode(size_t modulus) const; // value depending on alcove only
 }; // |class deformation_unit|
 
-// Information about some alcove face relative to one of the fundamental alcove.
+// A |locator| collects information allowing to work with an arbitrary alcove
+// facet as W-image of a fundamental alcove facet, stored in the |InnerClass|
 struct locator
 {
   unsigned int int_syst_nr; // sequence number for integral system in inner class
   WeylElt w; // transformation, applied to a fundamental alcove integral system
-  sl_list<RootNbr> simp_int; // images simply integral roots, sorted
+  sl_list<RootNbr> simp_int; // images of simply integral roots, sorted
   Permutation simple_pi; // to reorder FA integral system simple generators by
 };
 
@@ -803,7 +856,7 @@ Weight Cayley_shift (const InnerClass& G,
 		     InvolutionNbr theta_upstairs, // at the more split Cartan
 		     const WeylWord& to_simple); // acting from the left
 
-SR_poly twisted_KL_column_at_s
+SR_poly twisted_KL_column_at_s // user provided |delta| version
   (const Rep_context& rc, StandardRepr z, const WeightInvolution& delta);
 
 K_type_poly export_K_type_pol(const Rep_table& rt,const K_type_nr_poly& P);

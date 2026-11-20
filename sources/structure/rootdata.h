@@ -286,8 +286,10 @@ public:
 
   RootNbrSet simple_root_set() const; // NOT for iteration over it
   RootNbrList simple_root_list() const; // NOT for iteration over it
+
+  // the following two bitsets have the full root system as capacity
   RootNbrSet posroot_set() const; // NOT for iteration, may serve as mask
-  RootNbrSet fundamental_alcove_walls() const;
+  RootNbrSet fundamental_alcove_walls() const; // simples and lowest coroots
 
 // other accessors
 
