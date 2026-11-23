@@ -677,28 +677,30 @@ class Rep_table : public Rep_context
 
   // look up block which must be full; if not found construct and swallow crumbs
   blocks::common_block& lookup_full_block
-    (StandardRepr& sr, // input argument, but by reference: it will be normalised
+    (const StandardRepr& sr, // input argument, should be dominant
      BlockElt& z, block_modifier& bm); // output arguments
 
   // look up block containing |sr|; if not found constuct one and swallow crumbs
   blocks::common_block& lookup // construct only partial block if necessary
-    (StandardRepr& sr, // input argument, but by reference: it will be normalised
+    (const StandardRepr& sr, // input argument, should be dominant
      BlockElt& z, block_modifier& bm); // output arguments
 
   const K_repr::KT_pol& K_type_formula (K_repr::K_type& t,level cutoff);
 
+  // The KL computing functions all assume |is_final(z)|
+
   // polynomial representing column of |z| in KL-table, evaluated at $q:=s$
-  SR_poly KL_column_at_s(StandardRepr z); // by value
-  bool has_KL_column(StandardRepr z); // by value
-  bool has_KL_Q_column(StandardRepr z); // by value
+  SR_poly KL_column_at_s(const StandardRepr& z);
+  bool has_KL_column(const StandardRepr& z);
+  bool has_KL_Q_column(const StandardRepr& z);
 
   // column of |z| in KL-table, as (sparse) list of pairs $(x,P_{x,y})$
   simple_list<std::pair<BlockElt,kl::KLPol> >
     KL_column(common_block& block, BlockElt y);
   // length-alternating sum of twisted KL polynomials at $q:=s$ (results tabled)
-  SR_poly twisted_KL_column_at_s(StandardRepr z); // by value
+  SR_poly twisted_KL_column_at_s(const StandardRepr& z);
   // heights-bounded KL column; computed via dual block, no tabling is done
-  SR_poly KL_column_at_s_to_height (StandardRepr p, level height_bound);
+  SR_poly KL_column_at_s_to_height (const StandardRepr& p, level height_bound);
 
 #if 0 // this would now require an actual |delta|-fixed |gamma| to be supplied
   size_t find_reduced_hash(const StandardReprMod& srm) const
@@ -711,8 +713,7 @@ class Rep_table : public Rep_context
 
   // a signed multiset of final parameters needed to be considered (i.e., their
   // deformations to $\nu=0$ included) when deforming |y| a bit towards $\nu=0$
-  sl_list<std::pair<StandardRepr,int> > deformation_terms
-    (StandardRepr z); // by value
+  sl_list<std::pair<StandardRepr,int> > deformation_terms(StandardRepr&& z);
 
 /*
    A method intended to be an alternative to |deformation|, but ignoring any
@@ -733,18 +734,18 @@ class Rep_table : public Rep_context
    pairs of a |StandardRepr| with its |Split_integer| multiplicity.
 */
   sl_list<SR_poly::value_type> block_deformation_to_height
-    (StandardRepr p, SR_poly& queue, level height_bound); // |p| by value
+    (const StandardRepr& p, SR_poly& queue, level height_bound);
 
 
   // full deformation to $\nu=0$ of |z|
   const deformation_unit& // warning: transient reference (into |pool| vector)
     deformation(StandardRepr z); // by value
   bool has_deformation(const StandardRepr& z);
-  K_type_nr_poly full_deformation(const StandardRepr& z);
+  K_type_nr_poly full_deformation(const StandardRepr& z); // calls |deformation|
 
   // like |deformation_terms|; caller multiplies returned coefficients by $1-s$
   sl_list<std::pair<StandardRepr,int> > twisted_deformation_terms
-    (StandardRepr z); // by value
+  (const StandardRepr& z);
 
   std::vector<StandardReprMod> Bruhat_below
   (const common_context& ctxt, const StandardReprMod& init) const;
