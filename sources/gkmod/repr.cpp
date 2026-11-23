@@ -776,7 +776,7 @@ template <bool left_to_right> void Rep_context::transform
       }
     }
   }
-  involution_table().real_unique(kgb.inv_nr(x),srm.gamlam); // normalise
+  involution_table().real_unique(kgb.inv_nr(x),srm.gamlam);
 } // |Rep_context::transform|
 
 StandardRepr Rep_context::sr_gamma
@@ -1880,8 +1880,10 @@ void Rep_table::swallow_then_append_singleton
     block_erase(place[sub.h].first); // remove |sub| while correcting iterators
   }
 
-  // only after the |block_erase| upheavals are past is linking in the new block safe
-  // also, it can only go to the end of the list, to not invalidate any iterators
+/* Only after the |block_erase| upheavals are past is linking in the new block
+   safe. Also, it can only go to the end of the list, so as to not invalidate
+   any iterators in the list
+*/
   const auto new_block_it=block_list.end(); // this will point to new block
   block_list.splice(new_block_it,tail,tail.begin()); // link in |block| at end
 
@@ -2222,7 +2224,6 @@ sl_list<SR_poly::value_type> Rep_table::block_deformation_to_height
 // compute and return sum of KL polynomials at $s$ for final parameter |sr|
 SR_poly Rep_table::KL_column_at_s(StandardRepr sr) // |sr| must be final
 {
-  normalise(sr); // implies that |sr| it will appear at the top of its own block
   assert(is_final(sr));
 
   BlockElt z; block_modifier bm;
@@ -2261,7 +2262,6 @@ SR_poly Rep_table::KL_column_at_s(StandardRepr sr) // |sr| must be final
 
 bool Rep_table::has_KL_column(StandardRepr sr) // |sr| must be final
 {
-  normalise(sr); // implies that |sr| will appear at the top of its own block
   assert(is_final(sr));
 
   BlockElt z; block_modifier bm;
@@ -2271,7 +2271,7 @@ bool Rep_table::has_KL_column(StandardRepr sr) // |sr| must be final
 
 bool Rep_table::has_KL_Q_column(StandardRepr sr) // |sr| must be final
 {
-  normalise(sr); // implies that |sr| will appear at the top of its own block
+  assert(is_final(sr));
 
   BlockElt z; block_modifier bm;
   auto& block = lookup(sr,z,bm);
@@ -2280,7 +2280,6 @@ bool Rep_table::has_KL_Q_column(StandardRepr sr) // |sr| must be final
 
 SR_poly Rep_table::KL_column_at_s_to_height (StandardRepr p, level height_bound)
 {
-  normalise(p); // implies that |p| it will appear at the top of its own block
   assert(is_final(p));
 
   SR_poly result;
@@ -2577,9 +2576,7 @@ SR_poly twisted_KL_column_at_s
   (const Rep_context& rc, StandardRepr z, const WeightInvolution& delta)
   // |z| must be delta-fixed, nonzero and final
 {
-  rc.normalise(z);
-  if (not rc.is_final(z))
-    throw std::runtime_error("Parameter is not final");
+  assert(rc.is_final(z));
   auto zm = StandardReprMod::mod_reduce(rc,z);
   common_context ctxt(rc,z.gamma());
   blocks::common_block block(ctxt,zm); // build full block
@@ -2592,7 +2589,6 @@ SR_poly twisted_KL_column_at_s
 SR_poly Rep_table::twisted_KL_column_at_s(StandardRepr sr)
   // |z| must be inner-class-twist-fixed, nonzero and final
 {
-  normalise(sr);
   assert(is_final(sr) and sr==inner_twisted(sr));
   BlockElt y0; block_modifier bm;
   auto& block = lookup(sr,y0,bm);
