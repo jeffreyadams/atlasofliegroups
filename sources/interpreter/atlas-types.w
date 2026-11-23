@@ -6863,13 +6863,11 @@ allow computing a block, whose elements are again given by module parameters.
 Before we define the functions the do that, let us define a common function
 |test_standard| they will use to test a parameter for validity. Even though we
 shall always have a pointer available when we call |test_standard|, we define
-this function to take a reference (requiring us to write a dereferencing at
-each call), because the type of pointer (shared or raw) available is not
-always the same. The reference is of course not owned by |test_standard|. A
-similar test is |test_normal_is_final|, which tests if the parameter will,
-after applying |Rep_table::normalise|, satisfy the |is_final| predicate.
-When these functions fail, they try to be specific about what condition fails,
-in terms of the situation before applying |normalise|.
+this function to take a reference (requiring us to write a dereferencing at each
+call), because the type of pointer (shared or raw) available is not always the
+same. The reference is of course not owned by |test_standard|. A similar test is
+|test_final|, which tests if the parameter satisfies the |is_final| predicate.
+When these functions fail, they try to be specific about what condition fails.
 
 @< Local function def...@>=
 void test_standard(const module_parameter_value& p, const char* descr)
@@ -6881,9 +6879,7 @@ void test_standard(const module_parameter_value& p, const char* descr)
 }
 @)
 void test_final(const K_type_value& p, const char* descr)
-{ if (p.rc().is_final(p.val))
-    return;
-  std::string reason;
+{ std::string reason;
   if (not p.rc().is_standard(p.val))
     reason = "not standard";
   if (not p.rc().is_dominant(p.val))
@@ -6894,6 +6890,8 @@ void test_final(const K_type_value& p, const char* descr)
     reason = "not semifinal";
   else if (not p.rc().is_normal(p.val)) // this predicate must come last
     reason = "not normal";
+  else if (p.rc().is_final(p.val))
+    return; // success!
   else throw logic_error("Unknown obstruction to K-type finality");
   std::ostringstream os; p.print(os << descr << ":\n  ");
 @/os << "\n  K-type is " << reason;
@@ -6901,16 +6899,19 @@ void test_final(const K_type_value& p, const char* descr)
 }
 void test_final(const module_parameter_value& p, const char* descr)
 { std::string reason;
-  bool OK = p.rc().is_dominant(p.val);
-  if (not OK)
+  if (not p.rc().is_standard(p.val))
+    reason = "not standard";
+  if (not p.rc().is_dominant(p.val))
     reason = "not dominant";
-  else if (not (OK=p.rc().is_normal(p.val)))
-    reason = "not normal";
-  else if (not(OK = p.rc().is_nonzero(p.val)))
+  else if (not p.rc().is_nonzero(p.val))
     reason = "zero";
-  else if (not(OK = p.rc().is_semifinal(p.val)))
+  else if (not p.rc().is_semifinal(p.val))
     reason = "not semifinal";
-  else return; // nothing to report
+  else if (not p.rc().is_normal(p.val)) // this predicate must come last
+    reason = "not normal";
+  else if (p.rc().is_final(p.val))
+    return; // success!
+  else throw logic_error("Unknown obstruction to Param finality");
   std::ostringstream os; p.print(os << descr << ":\n  ");
 @/os << "\n  Parameter is " << reason;
   throw runtime_error(os.str());
@@ -8691,7 +8692,6 @@ part of the block.
 @< Local function def...@>=
 void KL_sum_at_s_wrapper(eval_level l)
 { shared_module_parameter p = get<module_parameter_value>();
-  test_standard(*p,"Cannot compute Kazhdan-Lusztig sum");
   test_final(*p,"Cannot compute Kazhdan-Lusztig sum");
   if (l!=eval_level::no_value)
     push_value(std::make_shared<virtual_module_value>@|
@@ -8701,7 +8701,6 @@ void KL_sum_at_s_wrapper(eval_level l)
 void KL_sum_at_s_to_ht_wrapper(eval_level l)
 { int bound = get<int_value>()->int_val();
   shared_module_parameter p = get<module_parameter_value>();
-  test_standard(*p,"Cannot compute Kazhdan-Lusztig sum");
   test_final(*p,"Cannot compute Kazhdan-Lusztig sum");
   repr::level limit = bound>=0 ? bound : -1;
     // negative becomes maximal unsigned value
@@ -8724,7 +8723,6 @@ success.
 @< Local function def...@>=
 void stored_KL_sum_at_s_wrapper(eval_level l)
 { shared_module_parameter p = get<module_parameter_value>();
-  test_standard(*p,"Cannot compute Kazhdan-Lusztig sum");
   test_final(*p,"Cannot compute Kazhdan-Lusztig sum");
   if (l!=eval_level::no_value)
   {
@@ -8747,7 +8745,6 @@ void timed_KL_sum_at_s_to_ht_wrapper(eval_level l)
 { auto period = get<int_value>()->long_val();
   int bound = get<int_value>()->int_val();
   shared_module_parameter p = get<module_parameter_value>();
-  test_standard(*p,"Cannot compute Kazhdan-Lusztig sum");
   test_final(*p,"Cannot compute Kazhdan-Lusztig sum");
   if (l==eval_level::no_value)
     return;
@@ -8785,7 +8782,8 @@ of) the block of~$x$.
 @< Local function def...@>=
 void stored_KL_Q_wrapper(eval_level l)
 { own_module_parameter p = get_own<module_parameter_value>();
-  test_standard(*p,"Cannot compute Kazhdan-Lusztig Q polynomials");
+  p->rc().make_dominant(p->val);
+  test_final(*p,"Cannot compute Kazhdan-Lusztig Q polynomials");
   if (l!=eval_level::no_value)
   {
     if (p->rt().has_KL_Q_column(p->val))
@@ -8850,16 +8848,12 @@ equal-rank, they do not require twisted counterparts.
 @< Local function def...@>=
 void twisted_KL_sum_at_s_wrapper(eval_level l)
 { shared_module_parameter p = get<module_parameter_value>();
-  test_standard(*p,"Cannot compute Kazhdan-Lusztig sum");
   test_final(*p,"Cannot compute Kazhdan-Lusztig sum");
-  auto sr=p->val; // take a copy
-  p->rc().make_dominant(sr);
-    // |is_delta_fixed| and |twisted_KL_column_at_s| like this
-  if (not p->rc().is_delta_fixed(sr))
+  if (not p->rc().is_delta_fixed(p->val))
     throw runtime_error@|("Parameter not fixed by inner class involution");
   if (l!=eval_level::no_value)
     push_value (std::make_shared<virtual_module_value>@|
-      (p->rf,p->rt().twisted_KL_column_at_s(sr)));
+      (p->rf,p->rt().twisted_KL_column_at_s(p->val)));
 }
 
 @ Here is a function to directly access a stored Kazhdan-Lusztig polynomial; no
@@ -8870,7 +8864,6 @@ it was not already done before.
 @< Local function def...@>=
 void KL_column_wrapper(eval_level l)
 { own_module_parameter p = get_own<module_parameter_value>();
-  test_standard(*p,"Cannot compute Kazhdan-Lusztig column");
   test_final(*p,"Cannot compute Kazhdan-Lusztig column");
   if (l==eval_level::no_value)
     return;
@@ -8901,7 +8894,6 @@ void KL_column_wrapper(eval_level l)
 void external_twisted_KL_sum_at_s_wrapper(eval_level l)
 { shared_matrix delta = get<matrix_value>();
   shared_module_parameter p = get<module_parameter_value>();
-  test_standard(*p,"Cannot compute Kazhdan-Lusztig sum");
   test_final(*p,"Cannot compute Kazhdan-Lusztig sum");
   test_compatible(p->rc().inner_class(),delta);
   if (not p->rc().is_fixed(p->val,delta->val))
