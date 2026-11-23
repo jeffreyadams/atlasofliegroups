@@ -6923,7 +6923,9 @@ of the \.{full\_block} command in the \.{Fokko} program.
 @< Local function def...@>=
 void print_param_block_wrapper(eval_level l)
 { own_module_parameter p = get_own<module_parameter_value>();
-  test_standard(*p,"Cannot generate block");
+  test_standard(*p,"Cannot generate block for parameter");
+  p->rc().make_dominant(p->val);
+  test_final(*p,"Cannot generate block for parameter");
   auto srm = StandardReprMod::mod_reduce(p->rc(),p->val);
   common_context ctxt(p->rc(),srm.gamma_lambda());
   blocks::common_block block (ctxt,srm);
@@ -6937,7 +6939,8 @@ void print_param_block_wrapper(eval_level l)
 @)
 void print_c_block_wrapper(eval_level l)
 { own_module_parameter p = get_own<module_parameter_value>();
-  test_standard(*p,"Cannot generate block");
+  test_standard(*p,"Cannot generate common block");
+  p->rc().make_dominant(p->val);
   BlockElt init_index; // will hold index in the block of the initial element
   repr::block_modifier bm;
   blocks::common_block& block = p->rt().lookup_full_block(p->val,init_index,bm);
@@ -6970,6 +6973,7 @@ void print_c_block_wrapper(eval_level l)
 void print_part_param_block_wrapper(eval_level l)
 { own_module_parameter p = get_own<module_parameter_value>();
   test_standard(*p,"Cannot generate block");
+  p->rc().make_dominant(p->val);
   auto srm = StandardReprMod::mod_reduce(p->rc(),p->val);
   common_context ctxt(p->rc(),srm.gamma_lambda());
   blocks::common_block block(ctxt,p->rt().Bruhat_below(ctxt,srm));
@@ -6982,6 +6986,7 @@ void print_part_param_block_wrapper(eval_level l)
 void print_pc_block_wrapper(eval_level l)
 { own_module_parameter p = get_own<module_parameter_value>();
   test_standard(*p,"Cannot generate block");
+  p->rc().make_dominant(p->val);
   BlockElt init_index; // will hold index in the block of the initial element
   repr::block_modifier bm;
   blocks::common_block& block = p->rt().lookup(p->val,init_index,bm);
@@ -7016,7 +7021,8 @@ value returned~$-1$.
 @< Local function def...@>=
 void common_block_wrapper(eval_level l)
 { own_module_parameter p = get_own<module_parameter_value>();
-  test_standard(*p,"Cannot generate block");
+  test_standard(*p,"Cannot generate common block");
+  p->rc().make_dominant(p->val);
   if (l==eval_level::no_value)
     return;
 @)
@@ -7054,7 +7060,8 @@ block |lookup| function); this avoids generating the full
 @< Local function def...@>=
 void partial_common_block_wrapper(eval_level l)
 { own_module_parameter p = get_own<module_parameter_value>();
-  test_standard(*p,"Cannot generate block");
+  test_standard(*p,"Cannot generate partial block");
+  p->rc().make_dominant(p->val);
   if (l==eval_level::no_value)
     return;
 @)
@@ -7098,6 +7105,7 @@ block on the fly.
 void block_Hasse_wrapper(eval_level l)
 { own_module_parameter p = get_own<module_parameter_value>();
   test_standard(*p,"Cannot generate block");
+  p->rc().make_dominant(p->val);
   if (l==eval_level::no_value)
     return;
 @)
@@ -7137,6 +7145,7 @@ list, a matrix of KL-polynomial indices, and a list of polynomials (as vectors).
 void KL_block_wrapper(eval_level l)
 { own_module_parameter p = get_own<module_parameter_value>();
   test_standard(*p,"KL_block requires a standard parameter");
+  p->rc().make_dominant(p->val);
   if (l==eval_level::no_value)
     return;
 @)
@@ -7267,6 +7276,7 @@ indices, and a list of polynomials (as vectors).
 void partial_KL_block_wrapper(eval_level l)
 { own_module_parameter p = get_own<module_parameter_value>();
   test_standard(*p,"partial_KL_block requires a standard parameter");
+  p->rc().make_dominant(p->val);
   if (l==eval_level::no_value)
     return;
 @)
@@ -7322,6 +7332,7 @@ that part of the computation altogether.
 void dual_KL_block_wrapper(eval_level l)
 { own_module_parameter p = get_own<module_parameter_value>();
   test_standard(*p,"Cannot generate block");
+  p->rc().make_dominant(p->val);
   if (l==eval_level::no_value)
     return;
 @)
@@ -7412,6 +7423,7 @@ export that.
 void param_W_graph_wrapper(eval_level l)
 { own_module_parameter p = get_own<module_parameter_value>();
   test_standard(*p,"Cannot generate block");
+  p->rc().make_dominant(p->val);
   if (l==eval_level::no_value)
     return;
 @)
@@ -7436,6 +7448,7 @@ void param_W_graph_wrapper(eval_level l)
 void param_W_cells_wrapper(eval_level l)
 { own_module_parameter p = get_own<module_parameter_value>();
   test_standard(*p,"Cannot generate block");
+  p->rc().make_dominant(p->val);
   if (l==eval_level::no_value)
     return;
 @)
@@ -8782,8 +8795,8 @@ of) the block of~$x$.
 @< Local function def...@>=
 void stored_KL_Q_wrapper(eval_level l)
 { own_module_parameter p = get_own<module_parameter_value>();
+  test_standard(*p,"Cannot generate block for Kazhdan-Lusztig Q polynomials");
   p->rc().make_dominant(p->val);
-  test_final(*p,"Cannot compute Kazhdan-Lusztig Q polynomials");
   if (l!=eval_level::no_value)
   {
     if (p->rt().has_KL_Q_column(p->val))
@@ -8864,7 +8877,8 @@ it was not already done before.
 @< Local function def...@>=
 void KL_column_wrapper(eval_level l)
 { own_module_parameter p = get_own<module_parameter_value>();
-  test_final(*p,"Cannot compute Kazhdan-Lusztig column");
+  test_standard(*p,"Cannot compute Kazhdan-Lusztig column");
+  p->rc().make_dominant(p->val);
   if (l==eval_level::no_value)
     return;
 @)

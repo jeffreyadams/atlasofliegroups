@@ -1936,9 +1936,9 @@ void Rep_table::block_erase (bl_it pos)
 
 
 blocks::common_block& Rep_table::lookup_full_block
-  (StandardRepr& sr,BlockElt& which, block_modifier& bm)
+  (const StandardRepr& sr,BlockElt& which, block_modifier& bm)
 {
-  make_dominant(sr); // ensure |sr.x_part| has the right value
+  assert(is_dominant(sr));
   auto srm = StandardReprMod::mod_reduce(*this,sr); // modulo $X^*$
   locator loc;
   auto rp = // a value only used for hashing block elements up to W-equivalence
@@ -1970,9 +1970,9 @@ blocks::common_block& Rep_table::lookup_full_block
 } // |Rep_table::lookup_full_block|
 
 blocks::common_block& Rep_table::lookup
-  (StandardRepr& sr,BlockElt& which, block_modifier& bm)
+  (const StandardRepr& sr,BlockElt& which, block_modifier& bm)
 {
-  make_dominant(sr); // same reason as for full block case
+  assert(is_dominant(sr));
 
   auto srm = StandardReprMod::mod_reduce(*this,sr); // modulo $X^*$
   locator loc;
@@ -2110,13 +2110,13 @@ std::vector<BlockElt_pol> contributions
 
 // a function trying to take advantage of a height bound; its milage varies
 sl_list<SR_poly::value_type> Rep_table::block_deformation_to_height
-  (StandardRepr p, SR_poly& queue, level height_bound)
+  (const StandardRepr& p, SR_poly& queue, level height_bound)
 // we assume that |queue| contains no terms of height exceeding |height_bound|
 {
+  assert(is_dominant(p));
   BlockElt start; block_modifier bm;
   const auto& gamma = p.gamma();
-  assert(is_dominant_ratweight(root_datum(),gamma));
-  auto& block = lookup_full_block(p,start,bm); // also makes |p| dominant
+  auto& block = lookup_full_block(p,start,bm);
   kl::KL_table& KL_Q_tab // table of KL $Q$-polynomials; empty table first time
     = block.dual_KL_tab(&KL_poly_hash); // share the |block| polynomial pool
 
@@ -2222,7 +2222,7 @@ sl_list<SR_poly::value_type> Rep_table::block_deformation_to_height
 } // |Rep_table::block_deformation_to_height|
 
 // compute and return sum of KL polynomials at $s$ for final parameter |sr|
-SR_poly Rep_table::KL_column_at_s(StandardRepr sr) // |sr| must be final
+SR_poly Rep_table::KL_column_at_s(const StandardRepr& sr)
 {
   assert(is_final(sr));
 
@@ -2260,7 +2260,7 @@ SR_poly Rep_table::KL_column_at_s(StandardRepr sr) // |sr| must be final
   return result;
 } // |Rep_table::KL_column_at_s|
 
-bool Rep_table::has_KL_column(StandardRepr sr) // |sr| must be final
+bool Rep_table::has_KL_column(const StandardRepr& sr)
 {
   assert(is_final(sr));
 
@@ -2269,7 +2269,7 @@ bool Rep_table::has_KL_column(StandardRepr sr) // |sr| must be final
   return block.has_KL_column(z);
 }
 
-bool Rep_table::has_KL_Q_column(StandardRepr sr) // |sr| must be final
+bool Rep_table::has_KL_Q_column(const StandardRepr& sr)
 {
   assert(is_final(sr));
 
@@ -2278,7 +2278,8 @@ bool Rep_table::has_KL_Q_column(StandardRepr sr) // |sr| must be final
   return block.has_KL_Q_column(z);
 }
 
-SR_poly Rep_table::KL_column_at_s_to_height (StandardRepr p, level height_bound)
+SR_poly Rep_table::KL_column_at_s_to_height
+  (const StandardRepr& p, level height_bound)
 {
   assert(is_final(p));
 
@@ -2369,7 +2370,7 @@ simple_list<std::pair<BlockElt,kl::KLPol> >
 } // |Rep_table::KL_column|
 
 sl_list<std::pair<StandardRepr,int> >
-  Rep_table::deformation_terms(StandardRepr sr)
+  Rep_table::deformation_terms(StandardRepr&& sr)
 {
   deform_readjust(sr); // necessary to ensure the following |assert| will hold
   assert(is_final(sr)); // in particular implies that |sr.gamma())| is dominant
@@ -2490,7 +2491,8 @@ const deformation_unit& Rep_table::deformation(StandardRepr z)
   for (unsigned i=rp.size(); i-->0; )
     for (auto& term : deformation_terms(scale(z,rp[i])))
     {
-      const deformation_unit& def = deformation(term.first); // recursion
+      const deformation_unit& def =
+	deformation(std::move(term.first)); // recursion
       P.add_multiple(def.LKTs(),term.second);
       P.add_multiple(def.deformation_contribution(),2*term.second);
     }
@@ -2586,7 +2588,7 @@ SR_poly twisted_KL_column_at_s
 
 // Look up or compute and return the alternating sum of twisted KL polynomials
 // at the inner class involution for final parameter |z|, evaluated at $q=s$
-SR_poly Rep_table::twisted_KL_column_at_s(StandardRepr sr)
+SR_poly Rep_table::twisted_KL_column_at_s(const StandardRepr& sr)
   // |z| must be inner-class-twist-fixed, nonzero and final
 {
   assert(is_final(sr) and sr==inner_twisted(sr));
@@ -2642,7 +2644,7 @@ SR_poly Rep_table::twisted_KL_column_at_s(StandardRepr sr)
 } // |Rep_table::twisted_KL_column_at_s|
 
 sl_list<std::pair<StandardRepr,int> >
-  Rep_table::twisted_deformation_terms(StandardRepr sr)
+  Rep_table::twisted_deformation_terms(const StandardRepr& sr)
 { // contrary to |deformation_terms|, adjusting to final is caller's duty
   assert(is_final(sr));
   BlockElt cur; block_modifier bm; auto& block = lookup(sr,cur,bm);
@@ -2792,11 +2794,11 @@ const deformation_unit&
   {
     std::pair<StandardRepr,bool> p =
       ext_block::scaled_extended_finalise(*this,z,delta,rp[i]);
-    for (auto&& term : twisted_deformation_terms(std::move(p.first)))
+    for (auto&& term : twisted_deformation_terms(p.first))
     {
       bool flip_def=p.second; // initialise to flip from scaling |z| by |rp[i]|
       const auto& def =
-	twisted_deformation(term.first,flip_def); // recursion
+	twisted_deformation(std::move(term.first),flip_def); // recursion
       if (flip_def) // test result of |p.second| altered by |twisted_deformation|
 	term.second = -term.second; // negate if a flip comes out
       P.add_multiple(def.LKTs_at_minus_1(),term.second);
