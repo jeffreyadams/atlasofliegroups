@@ -673,18 +673,28 @@ set_type
   , (int -> int) time_index {time to compute full_deform of parameter #j}
   , ( -> Param_hash) ParamHash {parameters considered}
   , ( -> vec) timeList {list of times for ParamHash}
+  , (Param -> int) time_lookup_us {as time_lookup, in microseconds: T >= 0 is the time in us,
+    	      	   	       	   -1, -2 as there, -T-3 if failed after T us}
   )
 ]
 
 set make_deformation_hash_time () = deformation_hash_time:
 ( let param_hash = make_FPP_Param_hash()
   then time_list = vec:[]
+  {us_list[j]: the time of a completed full_deform of parameter #j in microseconds (elapsed_us),
+   -1 if not recorded; may be shorter than time_list (missing entries are -1).  Used by
+   u_predictor, whose first samples in E6_s/E8_s mostly take 0 ms (Nov 25 2026).}
+  then us_list = vec:[]
+  then record_us(int i, int us) = void:
+       if #us_list <= i then us_list := us_list ## (vec: for :i+1-#us_list do -1 od) fi;
+       us_list[i] := us
   then dummy = maybe_KTP: (1*LKT(U(0,0).trivial)).done
   then FD = 1*LKT(GL(1,R).trivial)
   then mFD = FD.done
   then clearDHT() = void:
        param_hash.clear();
-       time_list :=[]
+       time_list :=[];
+       us_list := []
   {Interrupt safety (Nov 2026).  add_param enters p in param_hash (match) BEFORE the possibly
    very long deformation, and appends to time_list only after it.  A ctrl-C (or runtime error) in
    between leaves param_hash longer than time_list, and later accesses fail with "index out of
@@ -696,7 +706,7 @@ set make_deformation_hash_time () = deformation_hash_time:
   then add_param(Param p) = (KTypePol,int):
        sync();
        let I = param_hash.size(), delta = p.inner_class.distinguished_involution
-       then i = param_hash.match(p), start = elapsed_ms()
+       then i = param_hash.match(p), start = elapsed_ms(), start_us = elapsed_us()
        in if i=I {haven't considered p} or time_list[i] <= -3
        	  then let rp = reducibility_points(p), c=Split: 1
 	       in if #rp = 0
@@ -720,7 +730,7 @@ set make_deformation_hash_time () = deformation_hash_time:
 	       	       FD:= case mFD
 		       	    | done(FD): start:=-1;
 			      c*FD
-		      	    | timed_out: start:=elapsed_ms();
+		      	    | timed_out: start:=elapsed_ms(); start_us:=elapsed_us();
 	       		         	 if is_equal_rank(p.real_form)
 		      	 	 	 then full_deform_library(p)
 			 	 	 else c*twisted_full_deform_library(p)
@@ -733,14 +743,17 @@ set make_deformation_hash_time () = deformation_hash_time:
 				      elif start = -1
 	       	       		      then -1
 		  		      else elapsed_ms() - start
-				      fi
+				      fi;
+			if start >= 0 then record_us(I, elapsed_us() - start_us) fi
 	      	   else {time_list[i] <= -3}
-	      	   	time_list[i]:= if start = -2
+	      	   	let prev = time_list[i]
+	      	   	in time_list[i]:= if start = -2
 				       then -1
 				       elif start = -1
 		   		       then -1
-				       else (elapsed_ms()- start) - (time_list[i] + 3)
-				       fi
+				       else (elapsed_ms()- start) - (prev + 3)
+				       fi;
+			   if start >= 0 then record_us(i, (elapsed_us() - start_us) - 1000*(prev + 3)) fi
 		   fi {i=I}
 	  else {i < I and time_list[i].>= -2; -2 should be impossible, FD already computed}
 	       FD := if is_equal_rank(p.real_form)
@@ -752,7 +765,7 @@ set make_deformation_hash_time () = deformation_hash_time:
   then maybe_add_param(Param p, int time) = (maybe_KTP,int): {full_deform, loc of p in param_hash}
        sync();
        let I = param_hash.size(), delta = p.inner_class.distinguished_involution
-       then i = param_hash.match(p), start = elapsed_ms(), c=Split: 1
+       then i = param_hash.match(p), start = elapsed_ms(), start_us = elapsed_us(), c=Split: 1
        in  if i=I or time_list[i] <= -3
        	   then let rp = reducibility_points(p)
 	        in if #rp = 0
@@ -776,7 +789,7 @@ set make_deformation_hash_time () = deformation_hash_time:
        	   	       mFD := case mFD
 	   	       	      |done(FD): start :=-1;
 			    	  	 c*mFD
-		       	      |timed_out: start := elapsed_ms();
+		       	      |timed_out: start := elapsed_ms(); start_us := elapsed_us();
 	   		    	   	  if is_equal_rank(p.real_form)
 		       	    	   	  then full_deform_library(p,time)
 		       	    	   	  else c*twisted_full_deform_library(p,time)
@@ -792,17 +805,22 @@ set make_deformation_hash_time () = deformation_hash_time:
 			     	   	   |done(FD): elapsed_ms() - start
 				  	   |timed_out: (start - elapsed_ms()) - 3
 				  	   esac
-			     	      fi
+			     	      fi;
+			if start >= 0 and (case mFD | done(FD): true | timed_out: false esac) then record_us(I, elapsed_us() - start_us) fi
 	  	   else {time_list[i] <= -3; we prevously tried full_deform, timed out}
-	       	    	 time_list[i] := if start = -2
+	       	    	 let prev = time_list[i]
+	       	    	 in time_list[i] := if start = -2
 			 	      	 then -1
 					 elif start = -1
 	       	       	       	     	 then -1
 		  	       	     	 else case mFD
-			     	     	      |done(FD): elapsed_ms() - start - (time_list[i] + 3)
-				    	      |timed_out(): time_list[i] - (elapsed_ms() - start)
+			     	     	      |done(FD): elapsed_ms() - start - (prev + 3)
+				    	      |timed_out(): prev - (elapsed_ms() - start)
 				    	      esac
-				         fi
+				         fi;
+			    if start >= 0 and (case mFD | done(FD): true | timed_out: false esac)
+			    then record_us(i, (elapsed_us() - start_us) - 1000*(prev + 3))
+			    fi
 		   fi {i=I}
 	  else {i < I and time_list[i] >= -1}
 	       mFD := if is_equal_rank(p.real_form)
@@ -834,6 +852,16 @@ set make_deformation_hash_time () = deformation_hash_time:
   , (int -> int): {time_index} (int j): sync(); time_list[j]
   , ( -> Param_hash): {ParamHash} @Param_hash: param_hash
   , ( -> vec): {timeList} @vec: sync(); time_list
+  , (Param -> int): {time_lookup_us} (Param p):
+    sync(); let j = param_hash.lookup(p)
+    in if j<0 then -2
+       else let T = time_list[j]
+       	    in if T >= 0 then let u = if j < #us_list then us_list[j] else -1 fi
+	       	    	      	  in if u >= 0 then u else 1000*T fi
+	       elif T <= -3 then 1000*(T+3) - 3
+	       else T
+	       fi
+       fi
   )
   )
 
@@ -2349,6 +2377,9 @@ set no_margin_flag = false
 
 set uGAM_flag = false {was true; changed 5/21/26}
 
+{u_predictor fits its growth curve to the sampled full_deform times in microseconds (Nov 25 2026)}
+set u_pred_us_flag = true
+
 {UKL gate, semisimple rank >= ukl_gate_rank only: u_predictor starts with KL_sum_at_s(p), which
  can cost enormous time and memory in rank 8.  If the library has not stored that sum and
  KL_predictor(p) >= time\4, skip it and return max(worst_so_far_u(p), UKL_mult*KL_predictor(p)).
@@ -2488,13 +2519,22 @@ set u_predictor(Param p, int time) = int:
 		       else didnt_finish_u_count +:= 1
 		       fi;
 		       times[j] := RT;
-		       {if RT > 0
-		       then} num_trials -:= 1;
+		       {RT = -1: q has no reducibility points (or was stored), so it was free and gave no
+		        time data; it does not count as a trial.  Cold trivial(E6_q) and
+			trivial(Spin(5,6)) begin with such terms, and counting them left no data at all
+			(prediction 0 against 25 s and 2.3 s actual; Nov 25 2026).}
+		       if RT != -1
+		       then num_trials -:= 1;
 		       	    do_one_flag:=false
-		       {fi} {if this was free and gave no time data, keep trying}
+		       fi
 	      od
+     {u_pred_us_flag: the fit uses the terms' times in microseconds (sums converted back to ms
+      below); in ms, the first samples in E6_s/E8_s are mostly 0 and give no growth information}
+     then unit = if u_pred_us_flag then 1000 else 1 fi
+     then times_fit = [int]: if u_pred_us_flag then for q in list do defHashTime.time_lookup_us(q) od
+     	  	      	     else times fi
      then data_inds = [int]:[]
-     then data_times = [int]: for T@j in times
+     then data_times = [int]: for T@j in times_fit
     	 	       	      do if T <= -3 then data_inds#:=j; [-5*(T+3)]
 			      	 elif T >=0 then data_inds#:=j; [T]
 			  	 else []
@@ -2509,12 +2549,12 @@ set u_predictor(Param p, int time) = int:
 		     {no longer understand why this could help}
 		     else} pred(list, data_times, data_inds)
 		     {fi}
+    then unknown_ms = (sum(for j in unknown_indices do pred_list[j] od) + unit - 1)\unit
     then pred = if from_scratch_flag
-       	      	then sum(pred_list){+interrupt_base_time}
+       	      	then (sum(pred_list) + unit - 1)\unit
 		elif no_margin_flag
-		then sum(for j in unknown_indices do pred_list[j] od)
-		else sum(for j in unknown_indices do pred_list[j] od) +
-		   		((N-un+10)*interrupt_base_time)\10
+		then unknown_ms
+		else unknown_ms + ((N-un+10)*interrupt_base_time)\10
 		fi
     then {data_times = for j in data_inds do data_times_long[j] od,}
     	 pred_data_times = for j in data_inds do pred_list[j] od
@@ -2522,7 +2562,7 @@ set u_predictor(Param p, int time) = int:
        then prints(new_line,"Start predicting to height -1 param ",p);
 	    prints("(#terms,#unknown,#data_times) = (N,un,data_n) = (",N,",",un,",",data_n,")");
 	    prints("data_inds = ",data_inds);
-	    prints("  actual data times = ",data_times);
+	    prints("  actual data times", if u_pred_us_flag then " (us)" else "" fi, " = ",data_times);
 	    if from_scratch_flag
 	    then prints("predicted data times = ", pred_data_times);
 	    prints("full predicted times = ", pred_list)
@@ -2536,7 +2576,7 @@ set u_predictor(Param p, int time) = int:
 	predictor_u_time+:= elapsed_ms() - start_pred;
 	predictor_u_count+:=1;
 	if pred_log_flag then prints("UPREDLOG ",p.root_datum.rank," ",p," N=",N," un=",un," unk=",
-	   sum(for j in unknown_indices do pred_list[j] od)," pred=",pred) fi;
+	   unknown_ms," pred=",pred) fi;
        	pred
 
 set u_predictor(Param p) = int:
