@@ -186,10 +186,22 @@ set eval_at_mod(int n, int m) = ([int]->int):
 
 set hash_code_int(int N, int mod) = int: (N*2647 + 1359)%mod
 
-set hash_code_int_list([int] V, int mod) = int: eval_at_mod(8647,mod)(V)
+{Hash codes of vectors are one built-in dot product: hash_mults(n) is the first n of a fixed list
+ of pseudo-random multipliers below 2^31 (Park-Miller generator), extended as needed. For a Param
+ of rank 7 this costs about 1.6 us, against 6 us for the interpreted loop of eval_at_mod, and a
+ hash lookup about 4.3 us instead of 9.3. (Multipliers in arithmetic progression gave 2.6%
+ collisions on E7_s Params: small integer relations among the entries cancel.)}
+set hash_mults_list = vec: [], hash_mults_seed = 20261130
+set hash_mults (int n) = vec:
+    if #hash_mults_list < n
+    then hash_mults_list := hash_mults_list ##
+         for :max(n,2*#hash_mults_list)-#hash_mults_list
+         do hash_mults_seed := hash_mults_seed*48271 % 2147483647 od
+    fi; hash_mults_list[:n]
 
-set hash_code (vec v, int mod) = int:
-    let V = [int]: v in hash_code_int_list(V,mod)
+set hash_code (vec v, int mod) = int: (v*hash_mults(#v)) % mod
+
+set hash_code_int_list([int] V, int mod) = int: hash_code(vec: V, mod)
  
 {meant to hash a [vec] to int in [0,d_mod)}
 {set hash_code (vec v, int mod) = int: hash_code(v, mod)
@@ -356,6 +368,39 @@ set make_RealForm_hash ([RealForm] list, (RealForm,int->int).) = RealForm_hash:
    let table = make_RealForm_hash() in table.fill(list); table
 set make_KGBElt_hash () = Hash<KGBElt>:
    make_hash(hash_code@(KGBElt,int),=@(KGBElt,KGBElt))
+
+{params_at_x_index(H): a function y -> [entries p of H with p.x = y], in order of arrival. It
+ indexes the new entries of H by x number at each call, so its total cost is linear in H.size(),
+ where a scan "for p in H.list() do if p.x = y ..." costs H.size() at every call (about 1 us per
+ entry). H may hold Params of several real forms: entries are grouped by x number, then tested
+ with p.x = y. If H is cleared the index starts over, but a clear followed by refilling past the
+ old size between two calls goes unnoticed.}
+set params_at_x_index (Param_hash H) = (KGBElt->[Param]):
+    let idx = [[int]]: [], upto = 0 in
+    (KGBElt y) [Param]:
+    ( if H.size() < upto then idx := []; upto := 0 fi
+    ; for i: H.size()-upto from upto
+      do let k = H.index(i).x.number
+         in while #idx <= k do idx #:= ([int]: []) od; idx[k] #:= i
+      od; upto := H.size()
+    ; let k = y.number
+      in if k >= #idx then [] else for i in idx[k] if H.index(i).x = y do H.index(i) fi od fi
+    )
+
+{params_at_gamma_index(H): a function gamma -> [entries p of H with infinitesimal character gamma],
+ in order of arrival, for all real forms in H; lazy like params_at_x_index. An FPP hash stores
+ herm_center(p), so query it with the centered gamma. On 79443 E7_s Params: 340 ms to build, then
+ about 5 us per query, against 58 ms for a scan of the list.}
+set params_at_gamma_index (Param_hash H) = (ratvec->[Param]):
+    let gh = make_ratvec_hash(), idx = [[int]]: [], upto = 0 in
+    (ratvec gamma) [Param]:
+    ( if H.size() < upto then gh.clear(); idx := []; upto := 0 fi
+    ; for i: H.size()-upto from upto
+      do let K = gh.size() then k = gh.match(H.index(i).infinitesimal_character)
+         in if k = K then idx #:= [i] else idx[k] #:= i fi
+      od; upto := H.size()
+    ; case gh.search(gamma) | none: [] | some(k): for i in idx[k] do H.index(i) od esac
+    )
 
 {
 set tau_bitset = (Param -> [int]):
