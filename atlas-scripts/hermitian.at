@@ -2466,7 +2466,7 @@ set u_head(Param p, int time) = int:
        pred
 
 {predicted time in milliseconds to complete is_unitary(p)}
-set u_predictor(Param p, int time) = int:
+set u_predictor_calc(Param p, int time) = int:
     if u_predictor_old_flag then return u_predictor_old(p,time) fi;
     if not predictor_flag
     then return max(worst_so_far_u(p),interrupt_base_time\4) {change \10 to \5 4/5/26 remove 4/17/26}
@@ -2578,6 +2578,12 @@ set u_predictor(Param p, int time) = int:
 	if pred_log_flag then prints("UPREDLOG ",p.root_datum.rank," ",p," N=",N," un=",un," unk=",
 	   unknown_ms," pred=",pred) fi;
        	pred
+
+{the latest prediction, for the frontier_u gate in c_form_irreducible}
+set last_u_pred_param = trivial(GL(1,R))
+set last_u_pred = 0
+set u_predictor(Param p, int time) = int:
+    let r = u_predictor_calc(p,time) in last_u_pred_param := p; last_u_pred := r; r
 
 set u_predictor(Param p) = int:
     u_predictor(p,ceil(uIBT_factor*interrupt_base_time)) {change 5 to 10 4/7/26; 20 4/9; 2 4/18}
@@ -2774,7 +2780,7 @@ set u_predictor_to_ht_base(Param p, int HT, int time) = int:
  1698 s, 1193 s of it the full KL sum, against predictions of 32 s and 3 s without it.}
 set kl_full_cost_flag = true
 set kl_full_cost_count = int: 0
-set u_predictor_to_ht(Param p, int HT, int time) = int:
+set u_predictor_to_ht_raw(Param p, int HT, int time) = int:
     let r = u_predictor_to_ht_base(p,HT,time)
     in if kl_full_cost_flag and HT >= 0
        then case stored_KL_sum_at_s(p) {stored first: then low_char is not needed (Nov 17 2026)}
@@ -2783,6 +2789,43 @@ set u_predictor_to_ht(Param p, int HT, int time) = int:
 	    esac
        else r
        fi
+
+{th_ratio_flag (Nov 27 2026): scale the to_ht prediction by a running ratio sum(actual)/sum(raw prediction)
+ over completed to_ht race tests (race_h) on real forms of about the same size (th_index).  The raw
+ prediction is built from stock per-term deformation times; the frontier (frontier_to_ht_flag) is
+ several times faster, so without this the races are steered away from to_ht.  E7_s [17000:17100]:
+ actual/predicted for to_ht tests 1/6.7 with the frontier, 1/2.0 without.  Applied once
+ th_ratio_min_count tests are recorded; the factor is kept in [1/th_ratio_clamp, th_ratio_clamp].
+ Full E7_s (frontier on): the ratio settles near 1/25, so a clamp of 16 binds; 64 does not.
+ With adjust_frac 1/2: total 6309 s against 6365 s with the flag off and 2/3; is_unitary 452 s against 517 s.}
+set th_ratio_flag = true
+set th_ratio_min_count = int: 20
+set th_ratio_clamp = int: 64
+set th_ratio_A = [int]: null(th_num_keys)
+set th_ratio_P = [int]: null(th_num_keys)
+set th_ratio_n = [int]: null(th_num_keys)
+{the factor num/den applied to raw predictions on real form index i (1/1 until enough tests), clamped}
+set th_ratio_factor(int i) = (int,int):
+    if not th_ratio_flag or th_ratio_n[i] < th_ratio_min_count or th_ratio_A[i] <= 0 then (1,1)
+    else let A = th_ratio_A[i], P = th_ratio_P[i]
+    	 in if A*th_ratio_clamp < P then (1,th_ratio_clamp)
+	    elif A > P*th_ratio_clamp then (th_ratio_clamp,1)
+	    else (A,P)
+	    fi
+    fi
+set th_ratio_scale(Param p, int r) = int:
+    let (num,den) = th_ratio_factor(th_index(p.real_form)) in max((r*num + den - 1)\den,1)
+{record a completed to_ht test: pred is the (scaled) prediction the race used, T the actual time;
+ undo the current factor (with its clamp) to recover the raw prediction}
+set th_ratio_record(Param p, int pred, int T) = void:
+    if th_ratio_flag and pred > 0
+    then let i = th_index(p.real_form)
+    	 then (num,den) = th_ratio_factor(i)
+	 in th_ratio_A[i] +:= T; th_ratio_P[i] +:= max((pred*den)\num,1); th_ratio_n[i] +:= 1
+    fi
+set u_predictor_to_ht(Param p, int HT, int time) = int:
+    let r = u_predictor_to_ht_raw(p,HT,time)
+    in if HT >= 0 and predictor_flag then th_ratio_scale(p,r) else r fi
 
 {predicted time in milliseconds to complete is_unitary{to_ht}(p,{HT})}
 set u_predictor_to_ht(Param p, int HT) = int:
@@ -2889,9 +2932,39 @@ set c_form_irreducible_verbose (Param p) = KTypePol:
        chat_map(f, oriented_KL_sum, -1)
 
 
+{frontier_u_flag: c_form_irreducible (equal rank, both forms) deforms the whole oriented KL sum
+ in one call of Jeff's frontier built-in (phase2_scalar_deform, or phase2_scalar_deform_to_ht with
+ HT = -1 for the timed form), instead of term by term through stored per-term deformations.
+ Nothing is stored, so an interrupted attempt is redone from scratch.  The built-in requires a
+ root datum of rank <= 16 (frontier_ok).  frontier_u_count counts its calls.}
+set frontier_u_flag = false
+set frontier_u_count = 0
+
+{frontier_ok(p): the frontier built-ins accept p's group (equal rank, rank <= 16);
+ otherwise the frontier flags leave p to the stock code}
+set frontier_ok (Param p) = bool:
+    let rd = p.root_datum
+    in is_equal_rank(p.real_form.inner_class) and rank(rd) <= 16
+
+{frontier_u_min_pred: with frontier_u_flag, use the frontier only for p whose latest u_predictor
+ value is at least this many ms; the cheaper ones go the stock way and store their deformations,
+ which the frontier then reads.  0: every p.}
+set frontier_u_min_pred = 0
+set use_frontier_u (Param p) = bool:
+    frontier_u_flag and frontier_ok(p) and
+    (frontier_u_min_pred = 0 or (last_u_pred >= frontier_u_min_pred and last_u_pred_param = p))
+
 { untwisted |c_form_irreducible|, for efficiency; only used in equal rank case }
 {.c-invariant form on irreducible module of p as KTypePol }
 set c_form_irreducible (Param p) = KTypePol:
+    if use_frontier_u(p)
+    then frontier_u_count +:= 1;
+    	 let ori_nr_p = orientation_nr(p)
+	 then P = ParamPol: null_module(p) +
+	      for c@q in KL_sum_at_s(p) do (c*orientation_nr_term(ori_nr_p,q),q) od
+	 then (F,) = phase2_scalar_deform(P)
+	 in return F
+    fi;
     if is_unitary_verbose
     then c_form_irreducible_verbose(p)
     else let ori_nr_p = orientation_nr(p)
@@ -3336,6 +3409,13 @@ set chat_map ((Param->maybe_KTP) F, ParamPol P, int HT) = maybe_KTP:
 { guaranteed to deform at least one term}
 {finishes without interruption if all terms already deformed}
 set c_form_irreducible (Param p,int time) = maybe_KTP:
+   if use_frontier_u(p)
+   then frontier_u_count +:= 1;
+   	let expiration = elapsed_ms() + time, ori_nr_p = orientation_nr(p)
+	then P = ParamPol: null_module(p) +
+	     for c@q in KL_sum_at_s(p) do (c*orientation_nr_term(ori_nr_p,q),q) od
+	in return phase2_scalar_deform_to_ht(P,-1,max(expiration - elapsed_ms(),1))
+   fi;
    let ori_nr_p = orientation_nr(p), expiration = elapsed_ms() + time, dummy = [K_type_pol(p).done]
    then oriented_KL_sum = ParamPol: null_module(p) +
       for c@q in KL_sum_at_s(p) do (c*orientation_nr_term(ori_nr_p,q),q) od

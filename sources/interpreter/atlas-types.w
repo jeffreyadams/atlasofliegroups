@@ -40,6 +40,8 @@ programming language of that name, which is independent of the Atlas library.
 @s atlas x
 
 @c
+#include <map>
+#include <stdexcept>
 namespace atlas { namespace interpreter {
 @< Global variable definitions @>@;
 namespace {@; @< Local function definitions @>@; }
@@ -8540,6 +8542,708 @@ within the |real_form_value|.
 @s K_type_poly vector
 
 @< Local function def...@>=
+#define PHASE2_SCALAR_MAX_RANK 16
+// Included inside the Atlas interpreter's implementation namespace.
+// Equal-rank, semisimple workstation experiment.
+namespace phase2_frontier {
+
+using Integer = long long;
+
+Integer add(Integer a, Integer b)
+{
+  Integer result;
+  if (__builtin_add_overflow(a, b, &result))
+    throw std::overflow_error("scalar deformation addition overflow");
+  return result;
+}
+
+Integer mul(Integer a, Integer b)
+{
+  Integer result;
+  if (__builtin_mul_overflow(a, b, &result))
+    throw std::overflow_error("scalar deformation multiplication overflow");
+  return result;
+}
+
+int atlas_int(Integer value)
+{
+  if (value < std::numeric_limits<int>::min()
+      || value > std::numeric_limits<int>::max())
+    throw std::overflow_error("scalar deformation exceeds Atlas output width");
+  return static_cast<int>(value);
+}
+
+struct Grade
+{
+  Integer numerator;
+  Integer denominator;
+
+  bool operator<(Grade other) const
+  {
+    return static_cast<__int128>(numerator) * other.denominator
+      < static_cast<__int128>(other.numerator) * denominator;
+  }
+};
+
+struct Measures
+{
+  Grade compact;
+  Grade full;
+};
+
+Measures measures(const Rep_table& table, const StandardRepr& parameter)
+{
+  const auto& root_datum = table.root_datum();
+  const auto& gamma = parameter.gamma();
+  const auto& numerator = gamma.numerator();
+  const auto& theta = table.involution_table().matrix(
+    table.kgb().inv_nr(parameter.x()));
+
+  std::vector<Integer> compact_numerator(table.rank());
+  for (unsigned i = 0; i < table.rank(); ++i)
+  {
+    compact_numerator[i] = numerator[i];
+    for (unsigned j = 0; j < table.rank(); ++j)
+      compact_numerator[i] = add(compact_numerator[i],
+                                  mul(theta(i, j), numerator[j]));
+  }
+
+  Integer compact_norm = 0;
+  Integer full_norm = 0;
+  for (auto root : root_datum.posroot_set())
+  {
+    const auto& coroot = root_datum.coroot(root);
+    Integer compact_eval = 0;
+    Integer full_eval = 0;
+    for (unsigned i = 0; i < table.rank(); ++i)
+    {
+      compact_eval = add(compact_eval, mul(coroot[i], compact_numerator[i]));
+      full_eval = add(full_eval, mul(coroot[i], numerator[i]));
+    }
+    compact_norm = add(compact_norm, mul(compact_eval, compact_eval));
+    full_norm = add(full_norm, mul(full_eval, full_eval));
+  }
+
+  const Integer denominator = gamma.denominator();
+  const Integer square = mul(denominator, denominator);
+  return {{compact_norm, mul(4, square)}, {full_norm, square}};
+}
+
+struct Node
+{
+  StandardRepr parameter;
+  repr::deformation_unit key;
+  Integer e = 0;
+  Integer s = 0;
+  Integer incoming = 0;
+
+  Node(Rep_table& table, StandardRepr representative)
+    : parameter(std::move(representative)), key(table, parameter, false)
+  {}
+};
+
+struct Counts
+{
+  Integer seed_terms = 0;
+  Integer seed_finals = 0;
+  Integer edges = 0;
+  Integer processed = 0;
+  Integer expanded = 0;
+  Integer canceled = 0;
+  Integer wall_points = 0;
+  Integer peak_pending = 0;
+  Integer merges = 0;
+  Integer centered = 0; // parameters moved to their alcove center
+  Integer pruned = 0; // parameters dropped for height above the bound
+  Integer stored = 0; // nodes whose full deformation the table had stored
+  Integer flips = 0; // twisted: merges and stored hits with extension flip
+};
+
+class Frontier
+{
+  using Bucket = std::map<size_t, std::vector<Node>>;
+  Rep_table& table;
+  std::map<Grade, Bucket> pending;
+  std::map<repr::K_type_nr, std::pair<Integer, Integer>> final_terms;
+  Grade initial_bound{0, 1};
+  Integer pending_count = 0;
+  Counts counts;
+  int height_bound; // negative: no bound
+
+  // as in |Rep_table::deformation|: if gamma has a large denominator, replace the
+  // parameter by its alcove center, which has the same deformation, the same
+  // |deformation_unit| key and the same compact grade (only nu changes).
+  // The threshold is fixed, not 2^rank as in the library: an alcove center has
+  // denominator at most about 30(r+1)^2 (r the semisimple rank), below 2^14 for
+  // r <= 16, so centered parameters are never centered again, and denominators up
+  // to 2^14 keep the norms in |measures| far from 64-bit overflow.
+  // Returns whether the parameter was moved.
+  bool center(StandardRepr& parameter)
+  {
+    if (parameter.gamma().denominator() <= (1LL<<14))
+      return false;
+    parameter = weyl::alcove_center(table,parameter);
+    ++counts.centered;
+    return true;
+  }
+
+  Node& enqueue(StandardRepr parameter, Grade grade)
+  {
+    Node candidate(table, std::move(parameter));
+    auto& collisions = pending[grade][candidate.key.hashCode(1ul << 24)];
+    for (auto& current : collisions)
+      if (!(current.key != candidate.key))
+      {
+        ++counts.merges;
+        return current;
+      }
+
+    collisions.push_back(std::move(candidate));
+    ++pending_count;
+    counts.peak_pending = std::max(counts.peak_pending, pending_count);
+    return collisions.back();
+  }
+
+  void append_base(const Node& node)
+  {
+    const auto coefficient_e = add(node.e, node.incoming);
+    const auto coefficient_s = add(node.s, mul(-1, node.incoming));
+    if (coefficient_e == 0 && coefficient_s == 0)
+      return;
+
+    for (const auto& term : node.key.LKTs())
+    {
+      auto& out = final_terms[term.first];
+      out.first = add(out.first, mul(coefficient_e, term.second));
+      out.second = add(out.second, mul(coefficient_s, term.second));
+    }
+  }
+
+  void propagate(const Node& node, Grade grade)
+  {
+    const auto weight = add(add(node.e, mul(-1, node.s)),
+                            mul(2, node.incoming));
+    if (weight == 0)
+    {
+      ++counts.canceled;
+      return;
+    }
+
+    // if the table has stored the full deformation of this node (computed by the
+    // library |deformation|), add |weight| times its contribution and stop here
+    if (const auto* stored = table.stored_deformation(node.key))
+    {
+      ++counts.stored;
+      for (const auto& term : stored->deformation_contribution())
+      {
+        if (height_bound >= 0 and table.K_type_height(term.first) > height_bound)
+          continue;
+        auto& out = final_terms[term.first];
+        const auto c = mul(weight, term.second);
+        out.first = add(out.first, c);
+        out.second = add(out.second, mul(-1, c));
+      }
+      return;
+    }
+
+    ++counts.expanded;
+
+    const auto wall_points = table.reducibility_points(node.parameter);
+    for (auto wall = wall_points.rbegin(); wall != wall_points.rend(); ++wall)
+    {
+      ++counts.wall_points;
+      auto at_wall = table.scale(node.parameter, *wall);
+      table.deform_readjust(at_wall);
+      if (!table.is_final(at_wall))
+        throw std::runtime_error("scalar deformation wall parameter is not final");
+
+      BlockElt index;
+      repr::block_modifier modifier;
+      auto& block = table.lookup(at_wall, index, modifier);
+      for (const auto& term : table.deformation_terms(
+             block, index, modifier, at_wall.gamma()))
+      {
+        if (term.second == 0)
+          continue;
+        ++counts.edges;
+        if (height_bound >= 0)
+        {
+          // a deformation term is a composition factor of the standard module at
+          // the wall, so its K-types are K-types of |node|: its height cannot drop
+          if (term.first.height() < node.parameter.height())
+            throw std::runtime_error("scalar deformation edge decreases height");
+          if (term.first.height() > height_bound)
+          {
+            ++counts.pruned;
+            continue;
+          }
+        }
+        StandardRepr parameter = term.first;
+        const bool moved = center(parameter);
+        const auto measure = measures(table, parameter);
+        // moving nu to the alcove center changes the full norm, so that part of
+        // the check applies only to parameters that were not moved
+        if (!(grade < measure.compact) || (!moved && initial_bound < measure.full))
+          throw std::runtime_error("scalar deformation edge violates the norm order");
+        auto& child = enqueue(std::move(parameter), measure.compact);
+        child.incoming = add(child.incoming, mul(weight, term.second));
+      }
+    }
+  }
+
+public:
+  explicit Frontier(Rep_table& representation_table, int height_bound = -1)
+    : table(representation_table), height_bound(height_bound)
+  {
+    const auto& root_datum = table.root_datum();
+    // a center is allowed: the compact grade still increases strictly along
+    // deformation edges (David Vogan, Nov 2026)
+    if (root_datum.rank() > PHASE2_SCALAR_MAX_RANK
+        || table.inner_class().distinguished() != int_Matrix(table.rank()))
+      throw std::runtime_error("scalar deformation requires an equal-rank inner class within the compiled rank limit");
+  }
+
+  void seed(const SR_poly& input)
+  {
+    for (const auto& term : input)
+    {
+      ++counts.seed_terms;
+      const auto finals = table.finals_for(term.first);
+      for (auto it = finals.begin(); !finals.at_end(it); ++it)
+      {
+        const auto& final = *it;
+        ++counts.seed_finals;
+        if (height_bound >= 0 and final.first.height() > height_bound)
+        {
+          ++counts.pruned;
+          continue;
+        }
+        StandardRepr parameter = final.first;
+        center(parameter);
+        const auto measure = measures(table, parameter);
+        if (initial_bound < measure.full)
+          initial_bound = measure.full;
+        auto& node = enqueue(std::move(parameter), measure.compact);
+        node.e = add(node.e, mul(term.second.e(), final.second));
+        node.s = add(node.s, mul(term.second.s(), final.second));
+      }
+    }
+  }
+
+  repr::K_type_nr_poly run()
+  {
+    while (!pending.empty())
+    {
+      interpreter::check_interrupt();
+      auto first = pending.begin();
+      const auto grade = first->first;
+      auto bucket = std::move(first->second);
+      pending.erase(first);
+      for (const auto& bin : bucket)
+        for (const auto& node : bin.second)
+        {
+          interpreter::check_interrupt(); // user interrupt, or time limit
+          --pending_count;
+          ++counts.processed;
+          append_base(node);
+          propagate(node, grade);
+        }
+    }
+
+    repr::K_type_nr_poly result;
+    for (const auto& term : final_terms)
+    {
+      const auto e = term.second.first;
+      const auto s = term.second.second;
+      if (e == 0 && s == 0)
+        continue;
+      // Split_integer stores evaluations at +1 and -1 as ints.
+      atlas_int(add(e, s));
+      atlas_int(add(e, mul(-1, s)));
+      result.add_term(term.first, Split_integer(atlas_int(e), atlas_int(s)));
+    }
+    return result;
+  }
+
+  std::vector<int> stats() const
+  {
+    return {atlas_int(counts.seed_terms), atlas_int(counts.seed_finals),
+            atlas_int(counts.edges), atlas_int(counts.processed),
+            atlas_int(counts.expanded), atlas_int(counts.canceled),
+            atlas_int(counts.wall_points), atlas_int(counts.peak_pending),
+            atlas_int(counts.merges), atlas_int(counts.centered),
+            atlas_int(counts.pruned), atlas_int(counts.stored)};
+  }
+};
+
+// The twisted (delta-fixed) analogue, for any inner class: the frontier form of
+// |Rep_table::twisted_full_deformation|.  For a delta-fixed final |z| that is
+// the sample of its alcove, with $L$ its lowest K-types, $L_-$ their extended
+// version at $s=-1$, and $T(z)=L_-(z)+2D(z)$, the library computes
+// $((1+s)L(z)+(1-s)T(z))/2$, where $D(z)=\sum a\epsilon T(z')$ over the twisted
+// deformation terms $a z'$ of $z$ at its walls, $\epsilon=\pm1$ the extension
+// flip of $z'$.  A node keeps $U$, the sum of its seed coefficients (for the
+// untwisted half), and |t2|, twice the coefficient of $(1-s)T$; everything
+// is accumulated doubled and halved at the end.  Signs: a parameter merged into
+// a node whose sample has a different default extension enters with sign -1.
+class Twisted_frontier
+{
+  struct Node
+  {
+    StandardRepr parameter; // sample of the alcove for this frontier
+    repr::deformation_unit key;
+    Integer ue = 0, us = 0; // seed coefficient (split integer)
+    Integer t2 = 0;
+    Node(Rep_table& table, StandardRepr representative)
+      : parameter(std::move(representative)), key(table, parameter, false)
+    {}
+  };
+  using Bucket = std::map<size_t, std::vector<Node>>;
+  Rep_table& table;
+  const WeightInvolution& delta;
+  std::map<Grade, Bucket> pending;
+  std::map<repr::K_type_nr, std::pair<Integer, Integer>> final_terms; // doubled
+  Integer pending_count = 0;
+  Counts counts;
+  int height_bound; // negative: no bound
+
+  bool center(StandardRepr& parameter)
+  {
+    if (parameter.gamma().denominator() <= (1LL<<14))
+      return false;
+    parameter = weyl::alcove_center(table,parameter);
+    ++counts.centered;
+    return true;
+  }
+
+  // the node for |parameter|, and whether |parameter| enters it with sign -1
+  std::pair<Node*,bool> enqueue(StandardRepr parameter, Grade grade)
+  {
+    Node candidate(table, std::move(parameter));
+    auto& collisions = pending[grade][candidate.key.hashCode(1ul << 24)];
+    for (auto& current : collisions)
+      if (!(current.key != candidate.key))
+      {
+        ++counts.merges;
+        const bool flip =
+          table.extension_flip(candidate.parameter,current.parameter);
+        if (flip)
+          ++counts.flips;
+        return { &current, flip };
+      }
+    collisions.push_back(std::move(candidate));
+    ++pending_count;
+    counts.peak_pending = std::max(counts.peak_pending, pending_count);
+    return { &collisions.back(), false };
+  }
+
+  bool too_high(repr::K_type_nr k) const
+  { return height_bound >= 0 and table.K_type_height(k) > height_bound; }
+
+  // add |c*(1-s)| times |P| (doubled accumulation)
+  void add_one_minus_s(const repr::KT_nr_pol& P, Integer c)
+  {
+    for (const auto& term : P)
+      if (not too_high(term.first))
+      {
+        auto& out = final_terms[term.first];
+        const auto v = mul(c, term.second);
+        out.first = add(out.first, v);
+        out.second = add(out.second, mul(-1, v));
+      }
+  }
+
+  void process(const Node& node, Grade grade)
+  {
+    { // the untwisted half: $U(1+s)L$, doubled
+      const auto u = add(node.ue, node.us);
+      if (u != 0)
+        for (const auto& term : node.key.LKTs())
+          if (not too_high(term.first))
+          {
+            auto& out = final_terms[term.first];
+            const auto v = mul(u, term.second);
+            out.first = add(out.first, v);
+            out.second = add(out.second, v);
+          }
+    }
+    if (node.t2 == 0)
+    {
+      ++counts.canceled;
+      return;
+    }
+
+    bool flip = false;
+    if (const auto* stored =
+          table.stored_twisted_deformation(node.key, node.parameter, flip))
+    {
+      ++counts.stored;
+      if (flip)
+        ++counts.flips;
+      const Integer c = flip ? mul(-1, node.t2) : node.t2;
+      add_one_minus_s(stored->LKTs_at_minus_1(), c);
+      add_one_minus_s(stored->twisted_deformation_contribution(), mul(2, c));
+      return;
+    }
+    ++counts.expanded;
+
+    { // $(1-s)t_2L_-$
+      repr::KT_nr_pol L_minus;
+      for (auto&& term :
+             ext_block::extended_restrict_to_K(table, node.parameter, delta))
+        L_minus.add_term(table.match(std::move(term.first)),
+                         term.second.s_to_minus_1());
+      add_one_minus_s(L_minus, node.t2);
+    }
+
+    const auto wall_points = table.reducibility_points(node.parameter);
+    for (auto wall = wall_points.rbegin(); wall != wall_points.rend(); ++wall)
+    {
+      ++counts.wall_points;
+      auto scaled = ext_block::scaled_extended_finalise
+        (table, node.parameter, delta, *wall);
+      StandardRepr at_wall = std::move(scaled.first);
+      BlockElt index;
+      repr::block_modifier modifier;
+      auto& block = table.lookup(at_wall, index, modifier);
+      auto& eblock = block.extended_block(modifier, table.shared_poly_table());
+      for (auto&& term : table.twisted_deformation_terms
+             (block, eblock, index, modifier, at_wall.gamma()))
+      {
+        if (term.second == 0)
+          continue;
+        ++counts.edges;
+        if (height_bound >= 0)
+        {
+          if (term.first.height() < node.parameter.height())
+            throw std::runtime_error("twisted deformation edge decreases height");
+          if (term.first.height() > height_bound)
+          {
+            ++counts.pruned;
+            continue;
+          }
+        }
+        StandardRepr parameter = std::move(term.first);
+        center(parameter);
+        const auto measure = measures(table, parameter);
+        if (!(grade < measure.compact))
+          throw std::runtime_error("twisted deformation edge violates the norm order");
+        auto child = enqueue(std::move(parameter), measure.compact);
+        const bool negative = scaled.second != child.second;
+        const auto v = mul(mul(2, term.second), node.t2);
+        child.first->t2 = add(child.first->t2, negative ? mul(-1, v) : v);
+      }
+    }
+  }
+
+public:
+  Twisted_frontier(Rep_table& representation_table, int height_bound = -1)
+    : table(representation_table)
+    , delta(representation_table.inner_class().distinguished())
+    , height_bound(height_bound)
+  {
+    if (table.root_datum().rank() > PHASE2_SCALAR_MAX_RANK)
+      throw std::runtime_error("twisted scalar deformation requires rank within the compiled limit");
+  }
+
+  // |input|: delta-fixed parameters, as the fixed part of a twisted c-form
+  void seed(const SR_poly& input)
+  {
+    for (const auto& term : input)
+    {
+      ++counts.seed_terms;
+      if (not table.is_delta_fixed(term.first))
+        throw std::runtime_error("twisted scalar deformation: parameter not delta-fixed");
+      for (auto&& final : ext_block::extended_finalise(table, term.first, delta))
+      {
+        ++counts.seed_finals;
+        if (height_bound >= 0 and final.first.height() > height_bound)
+        {
+          ++counts.pruned;
+          continue;
+        }
+        Integer ce = term.second.e(), cs = term.second.s();
+        if (final.second) // the extended parameter carries a factor $s$
+          std::swap(ce, cs);
+        StandardRepr parameter = std::move(final.first);
+        center(parameter);
+        const auto measure = measures(table, parameter);
+        auto node = enqueue(std::move(parameter), measure.compact);
+        node.first->ue = add(node.first->ue, ce);
+        node.first->us = add(node.first->us, cs);
+        const auto w = add(ce, mul(-1, cs));
+        node.first->t2 = add(node.first->t2, node.second ? mul(-1, w) : w);
+      }
+    }
+  }
+
+  repr::K_type_nr_poly run()
+  {
+    while (!pending.empty())
+    {
+      interpreter::check_interrupt();
+      auto first = pending.begin();
+      const auto grade = first->first;
+      auto bucket = std::move(first->second);
+      pending.erase(first);
+      for (const auto& bin : bucket)
+        for (const auto& node : bin.second)
+        {
+          interpreter::check_interrupt(); // user interrupt, or time limit
+          --pending_count;
+          ++counts.processed;
+          process(node, grade);
+        }
+    }
+
+    repr::K_type_nr_poly result;
+    for (const auto& term : final_terms)
+    {
+      const auto e = term.second.first;
+      const auto s = term.second.second;
+      if (e == 0 && s == 0)
+        continue;
+      if (e % 2 != 0 or s % 2 != 0)
+        throw std::runtime_error("twisted scalar deformation: odd doubled coefficient");
+      atlas_int(add(e/2, s/2));
+      atlas_int(add(e/2, mul(-1, s/2)));
+      result.add_term(term.first, Split_integer(atlas_int(e/2), atlas_int(s/2)));
+    }
+    return result;
+  }
+
+  std::vector<int> stats() const
+  {
+    return {atlas_int(counts.seed_terms), atlas_int(counts.seed_finals),
+            atlas_int(counts.edges), atlas_int(counts.processed),
+            atlas_int(counts.expanded), atlas_int(counts.canceled),
+            atlas_int(counts.wall_points), atlas_int(counts.peak_pending),
+            atlas_int(counts.merges), atlas_int(counts.centered),
+            atlas_int(counts.pruned), atlas_int(counts.stored),
+            atlas_int(counts.flips)};
+  }
+};
+
+} // namespace phase2_frontier
+
+void phase2_scalar_deform_wrapper(eval_level level)
+{
+  const auto terms = get<virtual_module_value>();
+  if (level == eval_level::no_value)
+    return;
+
+  auto& table = terms->rt();
+  phase2_frontier::Frontier frontier(table);
+  frontier.seed(terms->val);
+  const auto result = frontier.run();
+  push_value(std::make_shared<K_type_pol_value>(
+    terms->rf, export_K_type_pol(table, result)));
+  push_value(std::make_shared<vector_value>(frontier.stats()));
+  if (level == eval_level::single_value)
+    wrap_tuple<2>();
+}
+
+// the same, keeping only K-types of height at most |HT| (no bound if |HT<0|)
+void phase2_scalar_deform_to_ht_wrapper(eval_level level)
+{
+  const int HT = get<int_value>()->int_val();
+  const auto terms = get<virtual_module_value>();
+  if (level == eval_level::no_value)
+    return;
+
+  auto& table = terms->rt();
+  phase2_frontier::Frontier frontier(table,HT);
+  frontier.seed(terms->val);
+  const auto result = frontier.run();
+  push_value(std::make_shared<K_type_pol_value>(
+    terms->rf, export_K_type_pol(table, result)));
+  push_value(std::make_shared<vector_value>(frontier.stats()));
+  if (level == eval_level::single_value)
+    wrap_tuple<2>();
+}
+
+// twisted analogue: |terms| are delta-fixed (the fixed part of a twisted
+// c-form); the result is the sum of their twisted full deformations, keeping
+// only K-types of height at most |HT| (no bound if |HT<0|)
+void phase2_twisted_deform_to_ht_wrapper(eval_level level)
+{
+  const int HT = get<int_value>()->int_val();
+  const auto terms = get<virtual_module_value>();
+  if (level == eval_level::no_value)
+    return;
+
+  auto& table = terms->rt();
+  phase2_frontier::Twisted_frontier frontier(table,HT);
+  frontier.seed(terms->val);
+  const auto result = frontier.run();
+  push_value(std::make_shared<K_type_pol_value>(
+    terms->rf, export_K_type_pol(table, result)));
+  push_value(std::make_shared<vector_value>(frontier.stats()));
+  if (level == eval_level::single_value)
+    wrap_tuple<2>();
+}
+
+void timed_phase2_twisted_deform_to_ht_wrapper(eval_level level)
+{
+  auto period = get<int_value>()->long_val();
+  const int HT = get<int_value>()->int_val();
+  const auto terms = get<virtual_module_value>();
+  if (level == eval_level::no_value)
+    return;
+
+  auto& table = terms->rt();
+  phase2_frontier::Twisted_frontier frontier(table,HT);
+  repr::K_type_nr_poly result;
+  set_timer(period);
+  try
+  {
+    frontier.seed(terms->val);
+    result = frontier.run();
+  }
+  catch (const time_out& e)
+  { auto nil = std::make_shared<tuple_value>(0); // the void
+    push_value(std::make_shared<union_value>(0,std::move(nil),
+               main_hash_table->match_literal("timed_out")));
+    return;
+  }
+  clear_timer();
+  auto value = std::make_shared<K_type_pol_value>
+    (terms->rf,export_K_type_pol(table,result));
+  push_value(std::make_shared<union_value>(1,std::move(value),
+             main_hash_table->match_literal("done")));
+}
+
+// the same with a time limit in milliseconds, as the timed |full_deform|
+void timed_phase2_scalar_deform_to_ht_wrapper(eval_level level)
+{
+  auto period = get<int_value>()->long_val();
+  const int HT = get<int_value>()->int_val();
+  const auto terms = get<virtual_module_value>();
+  if (level == eval_level::no_value)
+    return;
+
+  auto& table = terms->rt();
+  phase2_frontier::Frontier frontier(table,HT);
+  repr::K_type_nr_poly result;
+  set_timer(period);
+  try
+  {
+    frontier.seed(terms->val);
+    result = frontier.run();
+  }
+  catch (const time_out& e)
+  { auto nil = std::make_shared<tuple_value>(0); // the void
+    push_value(std::make_shared<union_value>(0,std::move(nil),
+               main_hash_table->match_literal("timed_out")));
+    return;
+  }
+  clear_timer();
+  auto value = std::make_shared<K_type_pol_value>
+    (terms->rf,export_K_type_pol(table,result));
+  push_value(std::make_shared<union_value>(1,std::move(value),
+             main_hash_table->match_literal("done")));
+}
+
 void full_deform_wrapper(eval_level l)
 { shared_module_parameter p = get_own<module_parameter_value>();
   if (l==eval_level::no_value)
@@ -9118,6 +9822,11 @@ install_function(deform_wrapper,@|"deform" ,"(Param->ParamPol)");
 install_function(twisted_deform_wrapper,@|"twisted_deform" ,"(Param->ParamPol)");
 install_function(block_deform_wrapper,@|"block_deform"
                 ,"(Param,ParamPol,int->ParamPol,ParamPol)");
+install_function(phase2_scalar_deform_wrapper,"phase2_scalar_deform","(ParamPol->KTypePol,vec)");
+install_function(phase2_scalar_deform_to_ht_wrapper,"phase2_scalar_deform_to_ht","(ParamPol,int->KTypePol,vec)");
+install_function(timed_phase2_scalar_deform_to_ht_wrapper,"phase2_scalar_deform_to_ht","(ParamPol,int,int->|KTypePol)");
+install_function(phase2_twisted_deform_to_ht_wrapper,"phase2_twisted_deform_to_ht","(ParamPol,int->KTypePol,vec)");
+install_function(timed_phase2_twisted_deform_to_ht_wrapper,"phase2_twisted_deform_to_ht","(ParamPol,int,int->|KTypePol)");
 install_function(full_deform_wrapper,@|"full_deform","(Param->KTypePol)");
 install_function(twisted_full_deform_wrapper,@|"twisted_full_deform"
                 ,"(Param->KTypePol)");
