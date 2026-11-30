@@ -3,6 +3,7 @@
   definitions of the functions declared in permutations.h
 
   Copyright (C) 2004,2005 Fokko du Cloux
+  Copyright (C) 2026 Marc van Leeuwen
   part of the Atlas of Lie Groups and Representations
 
   For license information see the LICENSE file
@@ -16,10 +17,6 @@
 #include "matrix.h"
 #include "bigint.h"
 
-/*
-  This file contains the non-template definitions of the functions declared
-  in permutations.h
-*/
 
 namespace atlas {
 
@@ -35,12 +32,26 @@ Permutation::Permutation(unsigned long n, int) // identity
 Permutation::Permutation(const Permutation& pi, int) // inverse
   : Base(pi.size())
 {
-  for (size_t i=size(); i-->0; ) Base::operator[](pi[i])=i;
+  for (size_t i=size(); i-->0; ) (*this)[pi[i]]=i;
 }
 
+Permutation& Permutation::operator*= (const Permutation& right_factor)
+{
+  const Base orig = *this;
+  for (size_t i=0; i<size(); ++i)
+    (*this)[i] = orig[right_factor[i]];
+  return *this;
+}
+
+Permutation& Permutation::left_mult (const Permutation& left_factor)
+{
+  for (auto& entry : *this)
+    entry = left_factor[entry];
+  return *this;
+}
 
 /*
-  Perform |a *= b|;
+  Shifted version of |a *= b|;
 
   Precondition : |a| holds a permutation of $[0,N[$; |b| holds a permutation of
   $[0,M[$; and $M + n <= N$;
@@ -247,10 +258,8 @@ void Permutation::inv_conjugate(matrix::Matrix_base<T>& M) const
 
 
 /*
-  Standardization is a method of associating to a sequence of numbers |a| a
-  permutation |pi|, such that |a[i]<a[j]| implies |pi[i]<pi[j], and
-  |a[i]==a[j]| implies that |pi[i]<pi[j] is equivalent to |i<j|. Equivalently,
-  setting |a=standardization(a).permute(a)| amounts to stable sorting of |a|.
+  Here we build standardization after simply counting entries by value,
+  cumulating them from low to high, and recording partial sums in |*stops|.
   Complexity is $O(n+bound)$ with $n=#a$; good (only) if $bound=O(n log(n))$.
 */
 template <typename U,typename A> // here |U| is an unsigned integral type
@@ -273,12 +282,12 @@ Permutation standardization(const std::vector<U,A>& a, size_t bound,
   if (stops!=nullptr)
   { stops->reserve(bound+1);
     stops->assign(count.begin(),count.end());
-    stops->push_back(sum);
+    stops->push_back(sum); // add a final "sum of all counts" entry
   }
 
   Permutation result(a.size());
   for (size_t i=0; i<a.size(); ++i )
-    result[i] = count[a[i]]++;
+    result[i] = count[a[i]]++; // count "${}<a[i]$ or ${}=a[i]$ and seen before"
 
   return result;
 }
