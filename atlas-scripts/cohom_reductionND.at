@@ -1,9 +1,10 @@
 < basic {for required_solution, etc.}
+< misc {for box}
 < ratmat {for ratmat}
 < induction {for theta-stable parabolics}
 < derived_cover {to pass simple factors to derived simple factors}
-<K_highest_weights {for K_highest_weight_from_K0_weight}
-<cross_W_orbit.at {for cross_divide}
+< K_highest_weights {for K_highest_weight_from_K0_weight}
+< cross_W_orbit.at {for cross_divide}
 {< hash.at }{needed if the KGB-related hash tables are restored}
 {placed in hermitian.at, where it belongs.}
 {all root data live on same Z^n}
@@ -305,7 +306,7 @@ set derived_factor_weight_inclusions(RealForm G) = [(ratvec->ratvec)]:
 restricting to central weight v on z(g): for each choice of one (x,gamma) from each list, the
 parameters at the glued KGBElt and the glued infinitesimal character whose derived factors are
 in the lists}
-set glue_params(RealForm G, [[Param]] drfs, ratvec shift) = [Param]:
+set glue_params_old(RealForm G, [[Param]] drfs, ratvec shift) = [Param]:
     if any(for list in drfs do (#list).= od) then return [] fi;
     let p_hashes = for list in drfs do make_Param_hash() od
     then key_hashes = for list in drfs do make_vec_hash() od
@@ -330,16 +331,85 @@ set glue_params(RealForm G, [[Param]] drfs, ratvec shift) = [Param]:
        od; answer.list()
 
 {take a family of parameters on each derived simple factor of G and glue them into parameters on G}
-set glue_params(RealForm G, [[Param]] drfs) = [Param]:
-    glue_params(G, drfs, null(G.rank))
+set glue_params_old(RealForm G, [[Param]] drfs) = [Param]:
+    glue_params_old(G, drfs, null(G.rank))
 
-{one Param on each derived simple factor}{BROKEN}
-set glue_params(RealForm G, [Param] drfs, ratvec shift) = Param:
-    let x = glue_KGBs(G, for drf in drfs do drf.x od),  dfwis = derived_factor_weight_inclusions(G)
+{all parameters p of G at the glued KGBElt with central character shift (the restriction of the
+ infinitesimal character to z(g)) and derived simple factors derived_factor_params0(p) = drfs. The
+ glued lambda fixes (1+theta)lambda; the lambdas with that (1+theta)lambda are lambda0 +
+ all_lambda_differential_0(theta) (as in FPP_lambda0s), and several of them can have derived
+ factors drfs (they differ by characters of the component group of the center). The Ms are weight
+ projections from G to the derived factors.}
+set glue_params_all(RealForm G, [Param] drfs, ratvec shift, [mat] Ms) = [Param]:
+    let x = glue_KGBs(G, for drf in drfs do drf.x od), dfwis = derived_factor_weight_inclusions(G)
+    then th1 = 1+x.involution
     then lambda = sum(G.rank, for drf@j in drfs do dfwis[j](drf.lambda) od) + shift
     then nu = sum(G.rank, for drf@j in drfs do dfwis[j](drf.nu) od) + shift
-    in parameter(x,lambda,nu)
-    {glue_params(G,for p in drfs do [p] od,shift)[0]}
+    then (v,d) = %(th1*(lambda - G.rho))
+    in if d != 1 then [] {no lambda in rho+X^* with this (1+theta)lambda}
+       else case solve(th1, v)
+            | none: [Param]: []
+            | some(mu): for tau in all_lambda_differential_0(x.involution)
+	      		if all(for M@j in Ms
+	      		       do parameter(drfs[j].x, M*(mu+G.rho+tau), M*nu) = drfs[j]
+			       od)
+			do parameter(x, mu+G.rho+tau, nu)
+			fi
+                        od
+            esac
+       fi
+
+{all parameters p of G at the glued KGBElt with central character shift (the restriction of the
+ infinitesimal character to z(g)) and derived simple factors derived_factor_params0(p) = drfs. The
+ glued lambda fixes (1+theta)lambda; the lambdas with that (1+theta)lambda are lambda0 +
+ all_lambda_differential_0(theta) (as in FPP_lambda0s), and several of them can have derived factors
+ drfs (they differ by characters of the component group of the center)}
+set glue_params_all(RealForm G, [Param] drfs, ratvec shift) = [Param]:
+    let Ms = for (,,M) in derived_simple_factors_info(G) do M od
+    then x = glue_KGBs(G, for drf in drfs do drf.x od), dfwis = derived_factor_weight_inclusions(G)
+    then th1 = 1+x.involution
+    then lambda = sum(G.rank, for drf@j in drfs do dfwis[j](drf.lambda) od) + shift
+    then nu = sum(G.rank, for drf@j in drfs do dfwis[j](drf.nu) od) + shift
+    then (v,d) = %(th1*(lambda - G.rho))
+    in if d != 1 then [] {no lambda in rho+X^* with this (1+theta)lambda}
+       else case solve(th1, v)
+            | none: [Param]: []
+            | some(mu): for tau in all_lambda_differential_0(x.involution)
+	      		if all(for M@j in Ms
+	      		       do parameter(drfs[j].x, M*(mu+G.rho+tau), M*nu) = drfs[j]
+			       od)
+			do parameter(x, mu+G.rho+tau, nu)
+			fi
+                        od
+            esac
+       fi
+
+{take a family of parameters on each derived simple factor of G and glue them into parameters on G,
+restricting to central weight v on z(g): for each choice of one (x,gamma) from each list, the
+parameters at the glued KGBElt and the glued infinitesimal character whose derived factors are
+in the lists}
+set glue_params_all(RealForm G, [[Param]] drfs, ratvec shift) = [Param]:
+   if any(for list in drfs do (#list).= od) then return [] fi;
+   let Ms = for (,,M) in derived_simple_factors_info(G) do M od
+   then answer = make_Param_hash() {different tau can give equivalent parameters}
+   in for b in box(for list in drfs do #list od)
+      do for p in glue_params_all(G,for i@n in b do drfs[n][i] od, shift,Ms) do answer.match(p) od
+      od; answer.list()
+
+{the hermitian terms of glue_params_all(G,drfs,shift). Unitarity is is_hermitian plus unitary
+derived factors, so if all drfs are unitary, this returns exactly the unitary parameters of G
+with central character shift and derived simple factors drfs}
+set glue_params(RealForm G, [Param] drfs, ratvec shift) = [Param]:
+    for p in glue_params_all(G, drfs, shift) do if equivalent(twist(p),p) {is_hermitian} then [p] else [] fi od.##
+
+set glue_params(RealForm G, [[Param]] drfs, ratvec shift) = [Param]:
+    for p in glue_params_all(G, drfs, shift) do if equivalent(twist(p),p) {is_hermitian} then [p] else [] fi od.##
+
+set glue_params(RealForm G, [Param] drfs) = [Param]:
+    glue_params(G,drfs,null(G.rank))
+
+set glue_params(RealForm G, [[Param]] drfs) = [Param]:
+    glue_params(G,drfs,null(G.rank))
 
 {Here mu0 is meant to be a base K-type on G from which all targets differ by a sum of roots}
 
