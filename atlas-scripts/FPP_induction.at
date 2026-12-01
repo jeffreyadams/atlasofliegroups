@@ -355,7 +355,7 @@ set real_induced(RealForm G, [Param] pLs) = int: {pLs unitary on one real Levi; 
 set real_induced(RealForm G) = void:
     let start_time = elapsed_ms(), count = 0
     in for L in max_LRs(G)
-       do FPP_unitary_hash(L);
+       do FPP_unitary_hash_bottom_layer(L);
 	  count +:= real_induced(G, big_unitary_hash.uhash(L).list())
        od;
        prints(" in time ",print_time_string(elapsed_ms() - start_time),
@@ -559,7 +559,7 @@ make a rep non-unitary on maxLRi. If induction to G is irreducible, add it.}
 
 {get complete FPP dual for each derived simple factor of a theta-stable Levi; and then cohom ind
 all those things in weakly good range to G}
-set pre_bottom_flag = false
+set pre_bottom_flag = true
 set pre_def_dumb_flag = false
 set precomputeTheta(RealForm G) = void:
     let rflist = SDLF(G)
