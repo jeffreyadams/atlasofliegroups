@@ -1541,7 +1541,6 @@ void deformation_unit::set_LKTs(Rep_table& rt)
 }
 
 
-
 //			  |block_modifier| methods
 
 /* When |b| was custom built for a parameter (no looking up), the modifications
@@ -2288,7 +2287,7 @@ SR_poly Rep_table::KL_column_at_s_to_height
     return result;
 
   BlockElt start; block_modifier bm;
-  auto& block = lookup_full_block(p,start,bm); // also makes |p| dominant
+  auto& block = lookup_full_block(p,start,bm);
 
   const auto& gamma = p.gamma();
   assert(is_dominant_ratweight(root_datum(),gamma));

@@ -579,6 +579,8 @@ struct locator
   WeylElt w; // transformation, applied to a fundamental alcove integral system
   sl_list<RootNbr> simp_int; // images of simply integral roots, sorted
   Permutation simple_pi; // to reorder FA integral system simple generators by
+
+  locator() : w(), simp_int(), simple_pi() { }
 };
 
 /*
