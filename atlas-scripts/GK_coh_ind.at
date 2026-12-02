@@ -1,0 +1,154 @@
+<structure_constants.at
+<parabolics.at
+<hash.at
+<nilpotent_orbits.at
+
+{ GK dimensions of cohomologically induced representations, by linear algebra.
+
+  For a theta-stable q = l+u and pi_L with AV(pi_L) = closure of K_L.E_L, in the weakly good
+  range (or weakly fair with pi_L weakly unipotent), if R_q(pi_L) is nonzero then
+     AV(R_q(pi_L)) = closure of K.(AV(pi_L) + u cap p)
+  (from the D-module description of cohomological induction and the ideas of Vogan,
+  "Unitarizability of certain series of representations", Ann. of Math. 120 (1984)).
+  So GK(R_q(pi_L)) = dim K.(E_L + Y), Y generic in u cap p, computed here as a rank at random
+  E_L and Y. Each random trial (and each rank mod a prime) can only undercount, so the
+  result is a lower bound, exact with probability ~1.
+
+  Main functions (G equal rank; (table,idx) = sc_fast(G.root_datum)):
+    GK_Aq(Q,table,idx)          GK dimension of A_q (pi_L one-dimensional)
+    GK_Rq(Q,OL,table,idx)       GK dimension of R_q(pi_L), AV(pi_L) = closure of the
+                                L-orbit OL = (H_L,x_L), x_L in the distinguished fiber
+    dim_K_orbit(O,table,idx)    dim K.E for a real nilpotent orbit O of G
+  Checked: GK_Aq = GK_dim on all 206 theta-stable parabolics of Sp(4,R), SU(2,2), Sp(6,R),
+  SO(5,4), G2_s, SU(3,2); dim_K_orbit = dimension/2 on all their real nilpotent orbits;
+  GK_Rq(Q,OL) = GK_Aq(q_{H_L}+u) (induction in stages) for all 325 pairs with H_L even. }
+
+{ K-class of a theta-stable parabolic, as number of maximal(S,x) followed by S }
+set qkey (Parabolic (S,x)) = vec: #maximal(S,x) # S
+
+{ GK dimension of A_q(lambda) (good range) = dim K.(u cap p), by generic rank.
+
+  mu: K x (u cap p) -> p, (k,X) -> Ad(k)X has image dense in AV(A_q); its differential at
+  (1,X) has image [k,X] + u cap p, and [q cap k,X] is already in u cap p, so
+    dim K.(u cap p) = dim(u cap p) + rank of phi_X: ubar cap k -> p/(u cap p),
+                                      Y -> [Y,X] mod u cap p
+  for generic X in u cap p. At the compact Cartan (equal rank) root vectors are in k or p:
+  phi_X(X_{-beta}) = sum_alpha c_alpha N(-beta,alpha) X_{alpha-beta}, beta compact in u,
+  alpha noncompact in u; alpha-beta is never 0, so no Cartan terms.
+  X = sum c_alpha X_alpha with pseudo-random integer c_alpha; a rank found is a lower bound,
+  and equals the generic rank with probability ~1. }
+
+{ structure constants [X_a,X_b] = N(a,b) X_{a+b}: the algorithm of structure_constant_table
+  (Lusztig/Geck), filling one matrix in place. Returns (table, root index or -1). }
+set sc_comp (RootDatum rd, mat t, (vec->int) idx, vec alpha, vec beta) = int:
+   let N(vec a,vec b) = int: let i=idx(a), j=idx(b) in if i<0 or j<0 then 0 else t[i,j] fi
+   in if idx(alpha+beta)<0 then 0
+      else let phi=simple_root_summand(rd,alpha) then psi=alpha-phi
+      in if phi != -beta and psi != -beta
+         then rat_as_int((1/N(phi,psi))*(N(psi,beta)*N(phi,psi+beta)-N(phi,beta)*N(psi,phi+beta)))
+	 elif phi = -beta
+	 then rat_as_int((1/N(phi,psi))*(N(psi,beta)*N(phi,psi+beta)+(-1)^(height(rd,phi))*(psi*coroot(rd,phi))))
+	 else -rat_as_int((1/N(phi,psi))*((-1)^(height(rd,psi))*phi*coroot(rd,psi)+N(phi,beta)*N(psi,phi+beta)))
+	 fi
+      fi
+
+set sc_fast (RootDatum rd) = (mat,(vec->int)):
+   let roots = rd.roots then h = make_vec_hash(roots)
+   then idx(vec a) = int: case h.search(a) | none: -1 | some(i): i esac
+   then n = #roots, f = rd.orientation_function
+   then eps(vec a) = int:
+           if is_posroot(rd,a) then f(rd.simple_root_index(a)) else -f(rd.simple_root_index(-a)) fi
+   then table = null(n,n)
+   in for a in rd.simple_roots
+      do for b in roots do if idx(a+b)>=0 then table[idx(a),idx(b)] := eps(a)*m_minus(rd,a,b) fi od od;
+      for a in rd.simple_roots
+      do for b in roots do if idx(-a+b)>=0 then table[idx(-a),idx(b)] := eps(-a)*m_minus(rd,a,-b) fi od od;
+      for ht:max_height(rd)-1 from 2
+      do for a in roots_of_height(rd,ht)
+         do for b in roots do let v = sc_comp(rd,table,idx,a,b) in table[idx(a),idx(b)] := v od
+	 od
+      od; (table,idx)
+
+set gk_seed = 20261201
+set gk_rand () = int: gk_seed := (gk_seed*48271) % 2147483647; gk_seed % 1999 - 999
+
+{ rank of M modulo the prime gk_p (a lower bound for the rank over Q). The built-in rank
+  (echelon) works in 32-bit C++ int and can hang on overflow. }
+set gk_p = 32749
+set inv_mod (int a) = int: let r=1, b=a%gk_p, e=gk_p-2 in
+   while e>0 do if e%2=1 then r:=(r*b)%gk_p fi; b:=(b*b)%gk_p; e:=e\2 od; r
+set rank_mod_p (mat M) = int:
+   let rows = [vec]: for i:n_rows(M) do for j:n_columns(M) do M[i,j]%gk_p od od
+   then nc = n_columns(M), r = 0
+   in for j:nc
+      do let piv = first(for i:#rows-r from r do rows[i][j]!=0 od)
+      in if piv>=0
+         then let k = r+piv then t = rows[k] in rows[k] := rows[r]
+         ; let c = inv_mod(t[j]) then pr = vec: for v in t do (v*c)%gk_p od
+         in rows[r] := pr;
+            for i:#rows-r-1 from r+1
+            do let f = rows[i][j] in if f!=0 then rows[i] := for v@l in rows[i] do (v-f*pr[l])%gk_p od fi od;
+            r +:= 1
+         fi
+      od; r
+
+{ Two pseudo-random trials of a rank (each a lower bound for the generic rank); if they
+  differ, a third, and the largest. }
+set generic_rank ((->int) trial) = int:
+   let r1 = trial(), r2 = trial() in if r1=r2 then r1 else max(max(r1,r2),trial()) fi
+
+{ dim K.(closure(K_L.E_L) + u cap p), all at a KGB element y on a compact Cartan.
+  U: roots of u; Lroots: roots of L; E_L: generic element of l_2(HL) cap p, that is, a
+  combination of the noncompact roots gamma of L with gamma(HL)=2. With X = E_L + Y, Y
+  generic in u cap p, the dimension is dim(u cap p) + rank of k -> p/(u cap p), Z -> [Z,X]:
+   Z = X_{-beta}, beta compact in u:   N(-beta,alpha) c_alpha at alpha-beta, alpha in u cap p,
+                                       N(-beta,gamma) d_gamma at gamma-beta (in ubar cap p);
+   Z = X_delta, delta compact in L:    N(delta,gamma) d_gamma at delta+gamma (in l cap p);
+   Z = h_i in t:                       gamma_i d_gamma at gamma;
+  [u cap k, X] and [l cap k, Y] lie in u cap p. }
+set dim_K_orbit_sum (KGBElt y, [vec] U, [vec] Lroots, vec HL, mat table, (vec->int) idx) = int:
+   let rd = y.root_datum
+   then () = assert(y.involution = id_mat(rd.rank), "not on a compact Cartan")
+   then hU = make_vec_hash(U)
+   then inU(vec a) = bool: case hU.search(a) | none: false | some(i): i>=0 esac
+   then Up = for a in U if is_noncompact_imaginary(a,y) do a fi od
+   ,    Uk = for a in U if is_compact_imaginary(a,y) do a fi od
+   ,    Lk = for a in Lroots if is_compact_imaginary(a,y) do a fi od
+   ,    EL = for a in Lroots if is_noncompact_imaginary(a,y) and HL*a=2 do a fi od
+   then targets = for a in rd.roots if is_noncompact_imaginary(a,y) and not inU(a) do a fi od
+   then hT = make_vec_hash(targets)
+   then N(vec a,vec b) = int: table[idx(a),idx(b)]
+   then n = rd.rank, ncol = #Uk + #Lk + rd.rank
+   then trial () = int:
+      let c = for a in Up do gk_rand() od, d = for a in EL do gk_rand() od
+      then M = null(#targets,ncol)
+      in for b@j in Uk
+         do for a@i in Up do case hT.search(a-b) | none: () | some(k): M[k,j] +:= c[i]*N(-b,a) esac od;
+	    for g@i in EL do case hT.search(g-b) | none: () | some(k): M[k,j] +:= d[i]*N(-b,g) esac od
+	 od;
+	 for e@j in Lk
+	 do for g@i in EL do case hT.search(e+g) | none: () | some(k): M[k,#Uk+j] +:= d[i]*N(e,g) esac od
+	 od;
+	 for t:n
+	 do for g@i in EL do case hT.search(g) | none: () | some(k): M[k,#Uk+#Lk+t] +:= d[i]*g[t] esac od
+	 od; rank_mod_p(M)
+   in #Up + generic_rank(trial)
+
+{ GK dimension of A_q (good range) for a theta-stable parabolic Q of an equal-rank G;
+  (table,idx) = sc_fast(G.root_datum) }
+set GK_Aq (Parabolic Q, mat table, (vec->int) idx) = int:
+   let x = x_min(Q) in dim_K_orbit_sum(x, [vec]: for a in nilrad_roots(Q) do a od, [], null(x.root_datum.rank), table, idx)
+
+{ dim K.E for the real nilpotent orbit (H,x), x in the distinguished fiber of an equal-rank G;
+  E = generic element of g_2(H) cap p (sum of noncompact root vectors X_alpha, alpha(H)=2) }
+set dim_K_orbit (RealNilpotent (H,x,), mat table, (vec->int) idx) = int:
+   dim_K_orbit_sum(x, [], [vec]: for a in x.root_datum.roots do a od, H, table, idx)
+
+{ GK dimension of R_q(pi_L) in the good range, where AV(pi_L) is the closure of the K_L-orbit
+  OL=(HL,xL) (a RealNilpotent of L=Q.Levi, xL in the distinguished fiber of L). Uses
+  AV(R_q(pi_L)) = closure of K.(AV(pi_L) + u cap p). }
+set GK_Rq (Parabolic Q, RealNilpotent (HL,xL,), mat table, (vec->int) idx) = int:
+   let (S,x0) = Q then G = x0.real_form then y = embed_KGB(xL,G)
+   then () = assert(qkey(Parabolic:(S,y)) = qkey(Q), "GK_Rq: xL does not give Q")
+   then Lroots = [vec]: for a in Q.Levi.roots do a od
+   in dim_K_orbit_sum(y, [vec]: for a in nilrad_roots(Q) do a od, Lroots, HL, table, idx)
