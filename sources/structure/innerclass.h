@@ -501,8 +501,12 @@ class InnerClass
   { return canonicalize
       (sigma,RankFlags(constants::lt_mask[semisimple_rank()])); }
 
+  repr::locator record_integrality(TwoRankFlags integality);
+
   // use affine Weyl group to move |gamma| to fundamental alcove, recording path
   // used in |loc|, and return item characterising integrality datum of image
+  repr::codec build_codec(unsigned int int_nr,InvolutionNbr inv) const;
+
   subsystem::integral_datum_item& int_item (RatWeight gamma, repr::locator& loc);
   // same when |loc| has already been computed (pass just |loc.int_sys_nr|)
   const subsystem::integral_datum_item& int_item (unsigned int int_sys_nr) const
