@@ -1668,7 +1668,8 @@ void Rep_table::add_block_FA
   }
 #endif
 
-  locator loc = inner_class().record_integrality(integrality);
+  const locator loc = // this one remains with |loc.w| identity
+    inner_class().record_integrality(integrality);
   sl_list<located_block> singleton; // we must use this temporary singleton
   auto& block = // reference to block constructed here
     singleton.emplace_back // build full block in place
@@ -2036,27 +2037,18 @@ blocks::common_block& Rep_table::lookup_full_block
     Reduced_param::reduce(*this,srm,sr.gamma(),loc); // sets |loc|, leaves |srm|
 #endif
   auto h = reduced_hash.find(rp);
-  if (h!=reduced_hash.empty and place[h].first->first.is_full())
-  { // then we can return a looked-up block, suitably modified
-    located_block& block_loc = *place[h].first; // stored FA block and locator
-    common_block& block = block_loc.first;
-    assert(block.is_full()); // this was just tested
-    auto stored_srm = block.representative(which = place[h].second);
-    bm = make_relative_to(stored_srm,block_loc.second, srm,std::move(loc));
-    return block; // use block of related |StandardReprMod| as ours
-  }
-
-  // now first generate and add a new full block (swallowing any older ones)
+  if (h==reduced_hash.empty or not place[h].first->first.is_full())
+  { // now first generate and add a new full block (swallowing any older ones)
 #if block_at_FA
-  add_block_FA(srm_image,integrality); // this stores the block in |place|
+    add_block_FA(srm_image,integrality); // this stores the block in |place|
 #else
-  add_block(srm,loc); // this stores the block and locator in |place|
+    add_block(srm,loc); // this stores the block and locator in |place|
 #endif
-  h = reduced_hash.find(rp); // block containing |srm| is now present
-  assert(h<place.size());
-  which = place[h].second;
-
+    h = reduced_hash.find(rp); // block containing |srm| is now present
+    assert(h<place.size());
+  }
   auto& block_loc = *place[h].first;
+  which = place[h].second;
   auto& block = block_loc.first;
   assert(block.is_full());
   auto stored_srm = block.representative(which);
