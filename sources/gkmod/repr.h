@@ -216,6 +216,8 @@ public:
   Reduced_param(Reduced_param&&) = default;
   Reduced_param& operator=(Reduced_param&&) = default;
 
+  static Reduced_param reduce_FA // factory function
+    (const Rep_context& rc, StandardReprMod& srm, const locator& loc);
   static Reduced_param reduce // factory function, also sets |loc| for |gamma|
     (const Rep_context& rc, StandardReprMod srm, const RatWeight& gamma,
      locator& loc);
@@ -469,6 +471,7 @@ class Rep_context
   block_modifier make_relative_to
     (const StandardReprMod& srm0, const locator& loc0,
      StandardReprMod srm1, locator&& loc1) const;
+  void extend (const WeylWord& ww, locator& loc) const;
 
  private:
   // compute $\check\alpha\dot(1+\theta_x)\lambda$, with $(x,\lambda)$ from $t$
@@ -766,6 +769,7 @@ class Rep_table : public Rep_context
   void block_erase (bl_it pos); // erase from |block_list| in safe manner
   // add a full block, assuming has trivial attitude
   void add_block (const StandardReprMod& srm, const locator& loc);
+  void add_block_FA (const StandardReprMod& srm, TwoRankFlags integrality);
   void append_block_containing // maybe appends an item to |sub_blocks|
     (const StandardReprMod& elt, size_t place_limit, locator block_loc,
      sl_list<sub_triple>& sub_blocks);

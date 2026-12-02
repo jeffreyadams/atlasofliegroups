@@ -32,6 +32,11 @@ sl_list<RootNbr> sorted_by_label
 // with walls in the same configuration (up to translation) as orignal |walls|
 WeylWord from_fundamental_alcove (const RootSystem& rs, RootNbrSet& walls);
 
+// get subset of |fundamental_alcove_walls()|, integrality system $W$-conjugate
+// to that of $\gamma$, and set $W$ to an element conjugating former to latter
+TwoRankFlags FA_integral_system
+  (const RootDatum& rd, RatWeight gamma, WeylWord& w);
+
 StandardRepr alcove_center (const Rep_context& rc, const StandardRepr& sr);
 
 Weight root_vertex_of_alcove (const RootDatum& rd, const RatWeight& gamma);
