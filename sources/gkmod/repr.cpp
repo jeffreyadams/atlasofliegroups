@@ -137,6 +137,7 @@ void Rep_context::extend (const WeylWord& ww, locator& loc) const
   images.sort();
 }
 
+#if !block_at_FA
 // here |gamma| determines alcove |loc|; result set from |srm| at fund. alcove
 Reduced_param Reduced_param::reduce
   (const Rep_context& rc, StandardReprMod srm, const RatWeight& gamma,
@@ -156,6 +157,7 @@ Reduced_param Reduced_param::reduce
   }
   return Reduced_param{ srm.x(), loc.int_syst_nr, reduction };
 } // |Reduced_param::reduce|
+#endif
 
 Reduced_param Reduced_param::reduce_FA
   (const Rep_context& rc, StandardReprMod& srm, const locator& loc)
@@ -173,6 +175,7 @@ Reduced_param Reduced_param::reduce_FA
   return Reduced_param{ srm.x(), int_nr, reduction };
 } // |reduce_FA|
 
+#if !block_at_FA
 // here alcove already recorded in |loc| is used; otherwise is like |reduce|
 Reduced_param Reduced_param::co_reduce
   (const Rep_context& rc, StandardReprMod srm, const locator& loc)
@@ -187,6 +190,7 @@ Reduced_param Reduced_param::co_reduce
   }
   return Reduced_param{ srm.x(), loc.int_syst_nr, reduction };
 }
+#endif
 
 size_t Reduced_param::hashCode(size_t modulus) const
 { size_t hash = (2049ull * x + int_sys_nr)*17 + evs_reduced;
@@ -1613,7 +1617,7 @@ Rep_table::Rep_table(RealReductiveGroup &G)
 {}
 Rep_table::~Rep_table() = default;
 
-
+#if !block_at_FA
 /* Add a full block, while taking care to absorb any existing contained partial
    blocks.
    A more complicated "partial block" function |add_block_below| is defined below
@@ -1649,6 +1653,7 @@ void Rep_table::add_block (const StandardReprMod& srm, const locator& loc)
   swallow_then_append_singleton // defined below
     (sub_blocks,loc, std::move(singleton));
 }// |Rep_table::add_block|
+#endif
 
 void Rep_table::add_block_FA
   (const StandardReprMod& srm, TwoRankFlags integrality)
@@ -1915,7 +1920,7 @@ blocks::common_block& Rep_table::add_block_below
 #if !block_at_FA
   return block;
 #endif
-} // |Rep_table::add_block_below|
+} // |Rep_table::add_block_FA_below|
 
 
 /* Ensure the reduced hash code of |elt| is known in |place|, but if that was
@@ -1926,7 +1931,12 @@ void Rep_table::append_block_containing
   (const StandardReprMod& elt, size_t place_limit, locator block_loc,
    sl_list<sub_triple>& sub_blocks)
 {
+#if block_at_FA
+  StandardReprMod tmp = elt;
+  auto h = reduced_hash.match(Reduced_param::reduce_FA(*this,tmp,block_loc));
+#else
   auto h = reduced_hash.match(Reduced_param::co_reduce(*this,elt,block_loc));
+#endif
   if (h==place.size()) // block element has new reduced hash value
     place.emplace_back(bl_it(),-1); // create slot; both fields filled later
   else if (h<place_limit) // then a similar parameter was known
@@ -1951,6 +1961,9 @@ void Rep_table::swallow_then_append_singleton
   (const sl_list<sub_triple>& subs, const locator& loc,
    sl_list<located_block>&& tail)
 {
+#if block_at_FA
+  assert(loc.w==WeylElt());
+#endif
   assert(tail.size()==1);
   common_block& block = tail.front().first;
 
@@ -1990,8 +2003,14 @@ void Rep_table::swallow_then_append_singleton
 	gamlam.dot(root_datum().coroot(alpha)); // asserts it is integral
     }
 #endif
+#if block_at_FA
+    StandardReprMod tmp = block.representative(z);
+    auto rp =
+      Reduced_param::reduce_FA(*this,tmp,loc);
+#else
     auto rp =
       Reduced_param::co_reduce(*this,block.representative(z),loc);
+#endif
     auto h = reduced_hash.find(rp);
     assert(h!=reduced_hash.empty);
     place[h] = std::make_pair(new_block_it,z);
