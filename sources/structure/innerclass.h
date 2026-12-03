@@ -506,14 +506,14 @@ class InnerClass
   // use affine Weyl group to move |gamma| to fundamental alcove, recording path
   // used in |loc|, and return item characterising integrality datum of image
   repr::codec build_codec(unsigned int int_nr,InvolutionNbr inv) const;
+  repr::codec integrality_codec
+    (const RatWeight& gamma, InvolutionNbr inv) const;
 
   subsystem::integral_datum_item& int_item (RatWeight gamma, repr::locator& loc);
   // same when |loc| has already been computed (pass just |loc.int_sys_nr|)
   const subsystem::integral_datum_item& int_item (unsigned int int_sys_nr) const
   { return int_table[int_sys_nr]; }
 
-  repr::codec integrality_codec
-    (const RatWeight& gamma, InvolutionNbr inv) const;
 
   // map root (number) from |root_datum()| to its |cofolded_datum()| counterpart
   RootNbr folded_root(RootNbr alpha) const;
