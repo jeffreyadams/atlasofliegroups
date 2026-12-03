@@ -755,6 +755,8 @@ class Rep_table : public Rep_context
   std::vector<StandardReprMod> Bruhat_below
   (const common_context& ctxt, const StandardReprMod& init) const;
 
+  void add_block_FA_below
+    (const StandardReprMod& srm, BitMap* subset, TwoRankFlags integrality);
   blocks::common_block& add_block_below // partial; defined in common_blocks.cpp
     (const StandardReprMod& srm, BitMap* subset, const locator& loc);
 

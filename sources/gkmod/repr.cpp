@@ -34,6 +34,8 @@
 
 #include "basic_io.h"   // lookup of |operator<<| instances
 
+#define block_at_FA 1 // we migrate to only generating blocks at FA integrality
+
 namespace atlas {
   namespace repr {
 
@@ -1843,9 +1845,18 @@ struct sub_triple {
     : bp(bp),h(h),bm(std::move(bm)) {}
 };
 
+#if block_at_FA
+void Rep_table::add_block_FA_below
+  (const StandardReprMod& srm, BitMap* subset, TwoRankFlags integrality)
+#else
 blocks::common_block& Rep_table::add_block_below
   (const StandardReprMod& srm, BitMap* subset, const locator& loc)
+#endif
 {
+#if block_at_FA
+  const locator loc = // this one remains with |loc.w| identity
+    inner_class().record_integrality(integrality);
+#endif
   common_context ctxt(*this,loc);
   Bruhat_generator gen(ctxt); // object to help generating Bruhat interval
   gen.block_below(srm); // generate Bruhat interval below |srm| into |pool|
@@ -1901,7 +1912,9 @@ blocks::common_block& Rep_table::add_block_below
 
   swallow_then_append_singleton // defined below
     (sub_blocks,loc, std::move(temp));
+#if !block_at_FA
   return block;
+#endif
 } // |Rep_table::add_block_below|
 
 
@@ -2015,7 +2028,6 @@ void Rep_table::block_erase (bl_it pos)
   block_list.erase(pos);
 } // |Rep_table::block_erase|
 
-#define block_at_FA 1
 blocks::common_block& Rep_table::lookup_full_block
   (const StandardRepr& sr,BlockElt& which, block_modifier& bm)
 {
@@ -2060,29 +2072,41 @@ blocks::common_block& Rep_table::lookup
   (const StandardRepr& sr,BlockElt& which, block_modifier& bm)
 {
   assert(is_dominant(sr));
-
   auto srm = StandardReprMod::mod_reduce(*this,sr); // modulo $X^*$
+#if block_at_FA
+  WeylWord ww;
+  TwoRankFlags integrality = // a descriptor of a fundamental alcove facet
+    weyl::FA_integral_system(root_datum(),sr.gamma(),ww);
+  locator loc = inner_class().record_integrality(integrality);
+  extend(ww,loc); // now |loc.w| moves FA facet to original (non FA) facet
+
+  auto srm_image = srm; // copy that will be move to have a FA integral system
+  auto rp = // a value only used for hashing block elements up to W-equivalence
+    Reduced_param::reduce_FA(*this,srm_image,loc);
+#else
   locator loc;
   auto rp = Reduced_param::reduce(*this,srm,sr.gamma(),loc); // sets |loc|
+#endif
 
   assert(reduced_hash.size()==place.size()); // should be in sync at this point
   auto h = reduced_hash.find(rp); // look up modulo $X^*+integral^\perp$
-  if (h!=reduced_hash.empty) // then we have found our family of blocks
-  {
+  if (h==reduced_hash.empty)
+  { // now first generate and add a new full block (swallowing any older ones)
+    BitMap subset;
+#if block_at_FA
+    add_block_FA_below(srm_image,&subset,integrality); // this stores the block
+#else
+    add_block_below(srm,&subset,loc);
+#endif
+    which = last(subset);
+    h = reduced_hash.find(rp); // block containing |srm| is now present
     assert(h<place.size());
-    auto& block_loc = *place[h].first;
-    auto& block = block_loc.first;
-    auto stored_srm = block.representative(which = place[h].second);
-    bm = make_relative_to(stored_srm,block_loc.second, srm,std::move(loc));
-    return block; // use block of related |StandardReprMod| as ours
   }
-
-  BitMap subset;
-  auto& block = add_block_below(srm,&subset,loc);
-  which = last(subset);
-  assert(block.representative(which)==srm); // we should find |srm| here
-  bm = block_modifier(block); // we are relative to ourselves
-  return block;
+  auto& block_loc = *place[h].first;
+  auto& block = block_loc.first;
+  auto stored_srm = block.representative(which = place[h].second);
+  bm = make_relative_to(stored_srm,block_loc.second, srm,std::move(loc));
+  return block; // use block of related |StandardReprMod| as ours
 } // |Rep_table::lookup|
 
 /* In the following type the second component is a multiplicity so we are
