@@ -1156,7 +1156,7 @@ subsystem::integral_datum_item& InnerClass::int_item
 {
   const auto& rd = root_datum();
   const auto& W = Weyl_group();
-#if 0 // old way of computing
+
   // start by moving |gamma| closer to origin: into |W| orbit of fundam. alcove
   gamma -= weyl::root_vertex_of_alcove(rd,gamma);
 
@@ -1183,34 +1183,6 @@ subsystem::integral_datum_item& InnerClass::int_item
       rd.simple_reflect(s,gamma.numerator()); // integrality may change
     }
   } // now |loc.w| is minimal mapping FA facet to integrality of initial |gamma|
-#else
-    // start by moving |gamma| closer to origin: into |W| orbit of fundam. alcove
-  gamma -= weyl::root_vertex_of_alcove(rd,gamma);
-
-  const WeylWord ww = // to go from |gamma| made dominant to original |gamma|
-    rd.factor_dominant(gamma.numerator()); // this makes |gamma| dominant
-
-  // now |gamma| is in the fundamental alcove for |rd|
-  // first find the set of integral coroots (for |rd|) of our FA |gamma|
-  RootNbrSet on_wall_subset (rd.numRoots()); // encodes a facet of fund. alcove
-  for (RootNbr alpha : rd.fundamental_alcove_walls())
-  { auto ev = rd.coroot(alpha).dot(gamma.numerator());
-    on_wall_subset.set_to // whether |gamma| lies on alcove wall for |alpha|
-      (alpha, ev == (rd.is_negroot(alpha) ? -gamma.denominator() : 0));
-  }
-
-  // now filter out simple reflections in |ww| that are integral when acting
-  // this moves |gamma| away from its place in the FA, but that is not needed
-  assert(loc.w==WeylElt()); // start out with identity
-  for (auto it=ww.crbegin(); it!=ww.crend(); ++it) // traverse L<-R, as applied
-  { weyl::Generator s=*it;
-    if (gamma.dot_Q(rd.simpleCoroot(s)).denominator()!=1) // skip integrals
-    {
-      W.left_multiply(loc.w,s); // incorporate into |loc.w|
-      rd.simple_reflect(s,gamma.numerator()); // integrality may change
-    }
-  } // now |loc.w| is minimal mapping FA facet to integrality of initial |gamma|
-#endif
 
   RootNbrSet fundamental_integral_poscoroots(rd.numPosRoots());
   for (auto alpha : additive_closure(rd,on_wall_subset) & rd.posroot_set())
