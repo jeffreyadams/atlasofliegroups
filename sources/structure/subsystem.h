@@ -196,10 +196,6 @@ class integral_datum_item
   sl_list<RootNbr> image_simples (const WeylElt& w) const; // again |w| in |W|
 
   const int_Matrix& coroots_matrix() const { return simple_coroots; }
-  int_Matrix coroots_matrix (const WeylElt& w) const;
-
-  repr::codec data (InvolutionNbr inv) const; // at fundamental alcove
-  repr::codec data (InvolutionNbr inv, const WeylElt& w) const; // image by |w|
 
 }; // |class integral_datum_item|
 

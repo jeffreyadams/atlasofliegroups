@@ -34,8 +34,6 @@
 
 #include "basic_io.h"   // lookup of |operator<<| instances
 
-#define block_at_FA 1 // we migrate to only generating blocks at FA integrality
-
 namespace atlas {
   namespace repr {
 
@@ -137,28 +135,6 @@ void Rep_context::extend (const WeylWord& ww, locator& loc) const
   images.sort();
 }
 
-#if !block_at_FA
-// here |gamma| determines alcove |loc|; result set from |srm| at fund. alcove
-Reduced_param Reduced_param::reduce
-  (const Rep_context& rc, StandardReprMod srm, const RatWeight& gamma,
-   locator& loc)
-{ // below |int_item| must set |loc| before argument to |transform| is evaluated
-  InnerClass& ic = rc.inner_class();
-  const subsystem::integral_datum_item& integral =
-    ic.int_item(gamma,loc); // ensures |ic| stores result, and also sets |loc|
-  rc.transform<true>(loc.w,srm); // move |srm| towards fundamental alcove
-  const codec cdc = // aux object to further reduce |srm| to a |Reduced_param|
-    integral.data(rc.kgb().inv_nr(srm.x()));
-  int_Vector evs = cdc.internalise(srm.gamma_lambda());
-  unsigned int reduction = 0; // mixed radix representation of remainders
-  for (unsigned int i=0; i<cdc.diagonal.size(); ++i)
-  { auto d = cdc.diagonal[i];
-    reduction = d*reduction + arithmetic::remainder(evs[i],d);
-  }
-  return Reduced_param{ srm.x(), loc.int_syst_nr, reduction };
-} // |Reduced_param::reduce|
-#endif
-
 Reduced_param Reduced_param::reduce_FA
   (const Rep_context& rc, StandardReprMod& srm, const locator& loc)
 {
@@ -174,23 +150,6 @@ Reduced_param Reduced_param::reduce_FA
   }
   return Reduced_param{ srm.x(), int_nr, reduction };
 } // |reduce_FA|
-
-#if !block_at_FA
-// here alcove already recorded in |loc| is used; otherwise is like |reduce|
-Reduced_param Reduced_param::co_reduce
-  (const Rep_context& rc, StandardReprMod srm, const locator& loc)
-{ rc.transform<true>(loc.w,srm);
-  const auto& integral = rc.inner_class().int_item(loc.int_syst_nr);
-  const auto codec = integral.data(rc.kgb().inv_nr(srm.x()));
-  auto evs = codec.internalise(srm.gamma_lambda());
-  unsigned int reduction = 0; // mixed radix representation of remainders
-  for (unsigned int i=0; i<codec.diagonal.size(); ++i)
-  { auto d = codec.diagonal[i];
-    reduction = d*reduction + arithmetic::remainder(evs[i],d);
-  }
-  return Reduced_param{ srm.x(), loc.int_syst_nr, reduction };
-}
-#endif
 
 size_t Reduced_param::hashCode(size_t modulus) const
 { size_t hash = (2049ull * x + int_sys_nr)*17 + evs_reduced;
@@ -366,46 +325,37 @@ Weight Rep_context::im_theta_1_correction (const RatWeight& diff, const codec& c
   return cd.out * eval_v;
 } // |im_theta_1_correction|
 
-// difference in $\gamma-\lambda$ from |srm0| with respect to that of |srm1|,
-// for representatives of |srm0| and |srm1| with identical integral evaluations
-RatWeight Rep_context::make_diff_integral_orthogonal
-  (const RatWeight& gamlam, const StandardReprMod& srm) const
-{
-  RatWeight result = gamlam - srm.gamma_lambda();
-  if (not result.is_zero()) // optimize the fairly frequent zero difference case
-  { // now ensure |result| is orthogonal to integral system
-    InvolutionNbr inv = kgb().inv_nr(srm.x());
-    const codec cdc = inner_class().integrality_codec(srm.gamma_lambda(),inv);
-    result -= im_theta_1_correction(result,cdc);
-    assert((cdc.coroots_matrix*result).is_zero()); // check goal was achieved
-  }
-  return result;
-} // |make_diff_integral_orthogonal|
-
 /*
-   The purpose of |Rep_context::make_relative_to| is to adapt |loc1.w| so that
-   applying that to the facet of |srm0| (which has attitude |loc0|) returns (up
-   to root translation) the facet of |srm1|, and to return the necessary initial
-   shift to |srm0.gamlam| so that after multiplying by |loc1.w| we end up in
-   |srm1.gamlam|. This way to generate a |StandardRepr| from a stored block
-   element, a block modifier and a destination infinitesimal character, can be
-   seen in action in the second |Rep_context::sr| (with |block_modifier|) below.
+   The purpose of |Rep_context::make_relative_to| is to make a |block_modifier|
+   that will transform a stored block (which always has an integrality datum
+   corresponding to a facet of the fundamental alcove) containing a |stored_srm|
+   first to one having |srm| at the same position, which will then be
+   transformed through |loc| to a block with a possibly different integrality.
+   The second |Rep_context::sr| below will use this block_modifier| to produce
+   elements of the transformed block.
 
-   The permutation |loc1.simple_pi| of simply-integral roots (due to sorting
-   them after applying |w|) is also made relative to |srm0|.
+   The change from |stored_srm| to |srm| consists of a translation applied to
+   the |gamlam| field. Since by construction both modular parameters gave rise
+   to the same |Reduced_param|, we know that the difference |diff| below is
+   orthogonal to the integral system, up to a contribution from the lattice
+   $(1-\theta_x)(X^*)$ that is ignored at |srm.x| (since |gamlam| values are
+   coset representatives for this lattice). But since the |block| modifier
+   should function correctly at all elements of the block, so independently of
+   $\theta_x$, we want a difference that is orthogonal to the integral system,
+   period, so we make a correction that is computed by |im_theta_1_correction|.
  */
 block_modifier Rep_context::make_relative_to
-  (const StandardReprMod& srm0, const locator&  loc0,
-         StandardReprMod  srm1,       locator&& loc1) const
+  (const StandardReprMod& stored_srm, StandardReprMod  srm, locator&& loc) const
 {
-  const auto& W = Weyl_group();
-  W.mult(loc1.w, W.inverse(loc0.w));
-
-  compose(loc1.simple_pi,Permutation(loc0.simple_pi,-1));
-
-  transform<true>(loc1.w,srm1); // move back to base facet (given by |loc0|)
-  return block_modifier
-    (make_diff_integral_orthogonal(srm1.gamma_lambda(),srm0),std::move(loc1));
+  RatWeight diff = srm.gamma_lambda() - stored_srm.gamma_lambda();
+  if (not diff.is_zero()) // optimize the fairly frequent zero difference case
+  { // now ensure |result| is just orthogonal to integral system
+    const codec cdc =
+      inner_class().build_codec(loc.int_syst_nr,kgb().inv_nr(srm.x()));
+    diff -= im_theta_1_correction(diff,cdc);
+    assert((cdc.coroots_matrix*diff).is_zero()); // check goal was achieved
+  }
+  return block_modifier(std::move(diff),std::move(loc));
 } // |make_relative_to|
 
 void Rep_context::shift (const RatWeight& amount, StandardReprMod& srm) const
@@ -510,47 +460,6 @@ bool Rep_context::is_final(const StandardRepr& z) const
 } // |is_final|
 
 
-#if 0
-unsigned int Rep_context::orientation_number(StandardRepr z) const
-{
-  const RootDatum& rd = root_datum();
-  const InvolutionTable& i_tab = involution_table();
-  const InvolutionNbr i_x = kgb().inv_nr(z.x());
-  const RootNbrSet real = i_tab.real_roots(i_x);
-  const Permutation& root_inv = i_tab.root_involution(i_x);
-  const Ratvec_Numer_t& numer = z.gamma().numerator();
-  const arithmetic::Numer_t denom = z.gamma().denominator();
-  const Weight test_wt = // representative of a class modulo $2(1-\theta)(X^*)$
-    i_tab.y_lift(i_x,z.y()) +rd.twoRho() -rd.twoRho(real);
-
-  unsigned count = 0;
-
-  for (unsigned i=0; i<rd.numPosRoots(); ++i)
-  {
-    const RootNbr alpha = rd.posRootNbr(i);
-    const Coweight& av = root_datum().coroot(alpha);
-    const arithmetic::Numer_t num = av.dot(numer);
-    if (num%denom!=0) // skip integral roots
-    { if (real.isMember(alpha))
-      {
-	auto eps = av.dot(test_wt)%4==0 ? 0 : denom;
-	if ((num>0) == // either positive for gamma and oriented, or neither
-	    (arithmetic::remainder(num+eps,2*denom) < denom))
-	  ++count;
-      }
-      else // complex root
-      {
-	assert(i_tab.complex_roots(i_x).isMember(alpha));
-	const RootNbr beta = root_inv[alpha];
-	if (i<rd.rt_abs(beta) // consider only first of 2 conjugate coroot pairs
-	    and (num>0)!=(root_datum().coroot(beta).dot(numer)>0))
-	  ++count;
-      }
-    }
-  }
-  return count;
-} // |orientation_number|
-#else
 unsigned int Rep_context::orientation_number(StandardRepr z) const
 {
   make_dominant(z);
@@ -580,7 +489,6 @@ unsigned int Rep_context::orientation_number(StandardRepr z) const
 
   return count;
 } // |orientation_number|
-#endif
 
 RankFlags Rep_context::singular_simples (const StandardRepr& z) const
 {
@@ -1617,44 +1525,6 @@ Rep_table::Rep_table(RealReductiveGroup &G)
 {}
 Rep_table::~Rep_table() = default;
 
-#if !block_at_FA
-/* Add a full block, while taking care to absorb any existing contained partial
-   blocks.
-   A more complicated "partial block" function |add_block_below| is defined below
-*/
-void Rep_table::add_block (const StandardReprMod& srm, const locator& loc)
-{
-  sl_list<located_block> singleton; // we must use this temporary singleton
-#if 0
-  { // this code shows our intention but will not compile:
-    common_context ctxt(*this,loc);
-    singleton.emplace_back(common_block(ctxt,srm),loc);
-    // that fails because no |std::pair| constructor matches
-  }
-  auto& block = singleton.front().first; // pick up reference to moved block
-#else // so instead we shall construct the block directly into the pair
-  auto& block = // reference to block constructed here
-    singleton.emplace_back // build full block in place
-    (std::piecewise_construct, // indicates constructiion, not passing, of args
-     std::tuple<const common_context&,const StandardReprMod&>
-     (common_context(*this,loc),srm), // arguments of full |common_block| ctor
-     std::tuple<const locator&>(loc) // single |locator&| argument
-    )->first;
-#endif
-
-  // record current boundary of "old" |place| values, before adding any
-  const size_t place_limit = place.size();
-
-  sl_list<sub_triple> sub_blocks;
-  for (BlockElt z=0; z<block.size(); ++z)
-    append_block_containing // defined below
-      (block.representative(z),place_limit,loc, sub_blocks);
-
-  swallow_then_append_singleton // defined below
-    (sub_blocks,loc, std::move(singleton));
-}// |Rep_table::add_block|
-#endif
-
 void Rep_table::add_block_FA
   (const StandardReprMod& srm, TwoRankFlags integrality)
 { // |integrality| is just provided as aid, but it can be deduced from |srm|:
@@ -1850,18 +1720,11 @@ struct sub_triple {
     : bp(bp),h(h),bm(std::move(bm)) {}
 };
 
-#if block_at_FA
 void Rep_table::add_block_FA_below
   (const StandardReprMod& srm, BitMap* subset, TwoRankFlags integrality)
-#else
-blocks::common_block& Rep_table::add_block_below
-  (const StandardReprMod& srm, BitMap* subset, const locator& loc)
-#endif
 {
-#if block_at_FA
   const locator loc = // this one remains with |loc.w| identity
     inner_class().record_integrality(integrality);
-#endif
   common_context ctxt(*this,loc);
   Bruhat_generator gen(ctxt); // object to help generating Bruhat interval
   gen.block_below(srm); // generate Bruhat interval below |srm| into |pool|
@@ -1917,9 +1780,6 @@ blocks::common_block& Rep_table::add_block_below
 
   swallow_then_append_singleton // defined below
     (sub_blocks,loc, std::move(temp));
-#if !block_at_FA
-  return block;
-#endif
 } // |Rep_table::add_block_FA_below|
 
 
@@ -1931,12 +1791,10 @@ void Rep_table::append_block_containing
   (const StandardReprMod& elt, size_t place_limit, locator block_loc,
    sl_list<sub_triple>& sub_blocks)
 {
-#if block_at_FA
-  StandardReprMod tmp = elt;
-  auto h = reduced_hash.match(Reduced_param::reduce_FA(*this,tmp,block_loc));
-#else
-  auto h = reduced_hash.match(Reduced_param::co_reduce(*this,elt,block_loc));
-#endif
+  assert(block_loc.w==WeylElt());
+  StandardReprMod elt_image = elt;
+  auto h =
+    reduced_hash.match(Reduced_param::reduce_FA(*this,elt_image,block_loc));
   if (h==place.size()) // block element has new reduced hash value
     place.emplace_back(bl_it(),-1); // create slot; both fields filled later
   else if (h<place_limit) // then a similar parameter was known
@@ -1945,10 +1803,9 @@ void Rep_table::append_block_containing
     auto hit = [sub] (const sub_triple& tri)->bool { return tri.bp==sub; };
     if (std::none_of(sub_blocks.begin(),sub_blocks.end(),hit))
     { // now we must actually add a block to |sub_blocks|
-      const locator& sub_loc = place[h].first->second; // attitude of |sub|
       block_modifier bm =
-	make_relative_to(sub->representative(place[h].second),sub_loc,
-			 elt,std::move(block_loc));
+	make_relative_to(sub->representative(place[h].second),
+			 elt_image,std::move(block_loc));
       assert(sub->is_integral_orthogonal(bm.shift));
       sub_blocks.emplace_back(sub,h,std::move(bm));
     }
@@ -1961,9 +1818,7 @@ void Rep_table::swallow_then_append_singleton
   (const sl_list<sub_triple>& subs, const locator& loc,
    sl_list<located_block>&& tail)
 {
-#if block_at_FA
   assert(loc.w==WeylElt());
-#endif
   assert(tail.size()==1);
   common_block& block = tail.front().first;
 
@@ -2003,15 +1858,8 @@ void Rep_table::swallow_then_append_singleton
 	gamlam.dot(root_datum().coroot(alpha)); // asserts it is integral
     }
 #endif
-#if block_at_FA
     StandardReprMod tmp = block.representative(z);
-    auto rp =
-      Reduced_param::reduce_FA(*this,tmp,loc);
-#else
-    auto rp =
-      Reduced_param::co_reduce(*this,block.representative(z),loc);
-#endif
-    auto h = reduced_hash.find(rp);
+    auto h = reduced_hash.find(Reduced_param::reduce_FA(*this,tmp,loc));
     assert(h!=reduced_hash.empty);
     place[h] = std::make_pair(new_block_it,z);
   }
@@ -2052,7 +1900,6 @@ blocks::common_block& Rep_table::lookup_full_block
 {
   assert(is_dominant(sr));
   const auto srm = StandardReprMod::mod_reduce(*this,sr); // modulo $X^*$
-#if block_at_FA
   WeylWord ww;
   TwoRankFlags integrality = // a descriptor of a fundamental alcove facet
     weyl::FA_integral_system(root_datum(),sr.gamma(),ww);
@@ -2062,19 +1909,10 @@ blocks::common_block& Rep_table::lookup_full_block
   auto srm_image = srm; // copy that will be move to have a FA integral system
   auto rp = // a value only used for hashing block elements up to W-equivalence
     Reduced_param::reduce_FA(*this,srm_image,loc);
-#else
-  locator loc;
-  auto rp = // a value only used for hashing block elements up to W-equivalence
-    Reduced_param::reduce(*this,srm,sr.gamma(),loc); // sets |loc|, leaves |srm|
-#endif
   auto h = reduced_hash.find(rp);
   if (h==reduced_hash.empty or not place[h].first->first.is_full())
   { // now first generate and add a new full block (swallowing any older ones)
-#if block_at_FA
     add_block_FA(srm_image,integrality); // this stores the block in |place|
-#else
-    add_block(srm,loc); // this stores the block and locator in |place|
-#endif
     h = reduced_hash.find(rp); // block containing |srm| is now present
     assert(h<place.size());
   }
@@ -2083,7 +1921,7 @@ blocks::common_block& Rep_table::lookup_full_block
   auto& block = block_loc.first;
   assert(block.is_full());
   auto stored_srm = block.representative(which);
-  bm = make_relative_to(stored_srm,block_loc.second, srm,std::move(loc));
+  bm = make_relative_to(stored_srm, srm_image,std::move(loc));
   return block;
 } // |Rep_table::lookup_full_block|
 
@@ -2092,7 +1930,6 @@ blocks::common_block& Rep_table::lookup
 {
   assert(is_dominant(sr));
   auto srm = StandardReprMod::mod_reduce(*this,sr); // modulo $X^*$
-#if block_at_FA
   WeylWord ww;
   TwoRankFlags integrality = // a descriptor of a fundamental alcove facet
     weyl::FA_integral_system(root_datum(),sr.gamma(),ww);
@@ -2102,28 +1939,20 @@ blocks::common_block& Rep_table::lookup
   auto srm_image = srm; // copy that will be move to have a FA integral system
   auto rp = // a value only used for hashing block elements up to W-equivalence
     Reduced_param::reduce_FA(*this,srm_image,loc);
-#else
-  locator loc;
-  auto rp = Reduced_param::reduce(*this,srm,sr.gamma(),loc); // sets |loc|
-#endif
 
   assert(reduced_hash.size()==place.size()); // should be in sync at this point
   auto h = reduced_hash.find(rp); // look up modulo $X^*+integral^\perp$
   if (h==reduced_hash.empty)
   { // now first generate and add a new full block (swallowing any older ones)
     BitMap subset;
-#if block_at_FA
     add_block_FA_below(srm_image,&subset,integrality); // this stores the block
-#else
-    add_block_below(srm,&subset,loc);
-#endif
     h = reduced_hash.find(rp); // block containing |srm| is now present
     assert(h<place.size());
   }
   auto& block_loc = *place[h].first;
   auto& block = block_loc.first;
   auto stored_srm = block.representative(which = place[h].second);
-  bm = make_relative_to(stored_srm,block_loc.second, srm,std::move(loc));
+  bm = make_relative_to(stored_srm, srm_image,std::move(loc));
   return block; // use block of related |StandardReprMod| as ours
 } // |Rep_table::lookup|
 
@@ -3161,3 +2990,5 @@ bool Ext_rep_context::shift_flip
 
   } // |namespace repr|
 } // |namespace atlas|
+
+//  LocalWords:  srm gamlam

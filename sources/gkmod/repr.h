@@ -218,12 +218,6 @@ public:
 
   static Reduced_param reduce_FA // factory function
     (const Rep_context& rc, StandardReprMod& srm, const locator& loc);
-  static Reduced_param reduce // factory function, also sets |loc| for |gamma|
-    (const Rep_context& rc, StandardReprMod srm, const RatWeight& gamma,
-     locator& loc);
-  static Reduced_param co_reduce // factory function that uses |loc| alcove
-    (const Rep_context& rc, StandardReprMod srm, const locator& loc);
-
 
   using Pooltype = std::vector<Reduced_param>;
   bool operator!=(const Reduced_param& p) const
@@ -463,20 +457,15 @@ class Rep_context
 			 RootNbrSet pos_to_neg) const; // |pos_to_neg| by value
 
 
-  // |gamlam-srm.gamma_lambda()|, adapted by equivalence to be orth to integrals
-  RatWeight make_diff_integral_orthogonal
-    (const RatWeight& gamlam, const StandardReprMod& srm) const;
-
   // modifier for block for |srm1, loc1| relative to stored one for |srm0, loc0|
   block_modifier make_relative_to
-    (const StandardReprMod& srm0, const locator& loc0,
-     StandardReprMod srm1, locator&& loc1) const;
+    (const StandardReprMod& srm0, StandardReprMod srm1, locator&& loc1) const;
   void extend (const WeylWord& ww, locator& loc) const;
 
  private:
   // compute $\check\alpha\dot(1+\theta_x)\lambda$, with $(x,\lambda)$ from $t$
   int theta_plus_1_eval (const K_repr::K_type& t, RootNbr alpha) const;
-  // auxiliary for |make_diff_integral_orthogonal|
+  // auxiliary for |make_relative_to|
   // find element in |(1-theta)X^*| with same evaluation on all integral coroots
   Weight im_theta_1_correction (const RatWeight& offset, const codec& cd) const;
   RankFlags singular_simples (const StandardRepr& z) const;
@@ -757,8 +746,6 @@ class Rep_table : public Rep_context
 
   void add_block_FA_below
     (const StandardReprMod& srm, BitMap* subset, TwoRankFlags integrality);
-  blocks::common_block& add_block_below // partial; defined in common_blocks.cpp
-    (const StandardReprMod& srm, BitMap* subset, const locator& loc);
 
   // full twisted deformation, with |flip| telling whether to multiply by |s|
   const deformation_unit& // warning: transient reference (into |pool| vector)
@@ -770,7 +757,6 @@ class Rep_table : public Rep_context
   class Bruhat_generator; // helper class: internal |add_block_below| recursion
   void block_erase (bl_it pos); // erase from |block_list| in safe manner
   // add a full block, assuming has trivial attitude
-  void add_block (const StandardReprMod& srm, const locator& loc);
   void add_block_FA (const StandardReprMod& srm, TwoRankFlags integrality);
   void append_block_containing // maybe appends an item to |sub_blocks|
     (const StandardReprMod& elt, size_t place_limit, locator block_loc,
