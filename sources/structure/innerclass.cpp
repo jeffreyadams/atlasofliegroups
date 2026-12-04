@@ -1114,7 +1114,7 @@ InnerClass::block_size(RealFormNbr rf, RealFormNbr drf,
   return result;
 }
 
-repr::locator InnerClass::record_integrality(TwoRankFlags integrality)
+unsigned int InnerClass::record_integrality(TwoRankFlags integrality)
 { const auto& rd = root_datum();
   const RootNbrSet FA_walls = rd.fundamental_alcove_walls();
   RootNbrSet int_walls(rd.numRoots());
@@ -1131,7 +1131,7 @@ repr::locator InnerClass::record_integrality(TwoRankFlags integrality)
   if (int_nr==int_table.size()) // then contruct and store |integral_datum_item|
     int_table.emplace_back(*this,e.int_poscoroots);
 
-  return FA_locator(int_nr);
+  return int_nr;
 }
 
 repr::locator InnerClass::FA_locator(unsigned int int_nr)

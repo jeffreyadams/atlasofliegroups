@@ -501,7 +501,7 @@ class InnerClass
   { return canonicalize
       (sigma,RankFlags(constants::lt_mask[semisimple_rank()])); }
 
-  repr::locator record_integrality(TwoRankFlags integality);
+  unsigned int record_integrality(TwoRankFlags integality);
   repr::locator FA_locator(unsigned int int_syst_nr);
 
   // use affine Weyl group to move |gamma| to fundamental alcove, recording path

@@ -1514,8 +1514,8 @@ void Rep_table::add_block_FA
   }
 #endif
 
-  const locator loc = // this one remains with |loc.w| identity
-    inner_class().record_integrality(integrality);
+  unsigned int int_nr = ic.record_integrality(integrality);
+  auto loc = ic.FA_locator(int_nr);
   sl_list<common_block> singleton; // we must use this temporary singleton
   auto& block = // reference to block constructed here
     *singleton.emplace_back(common_context(*this,loc),srm); // build full block
@@ -1526,10 +1526,10 @@ void Rep_table::add_block_FA
   sl_list<sub_triple> sub_blocks;
   for (BlockElt z=0; z<block.size(); ++z)
     append_block_containing // defined below
-      (block.representative(z),place_limit,loc.int_syst_nr, sub_blocks);
+      (block.representative(z),place_limit,int_nr, sub_blocks);
 
   swallow_then_append_singleton // defined below
-    (sub_blocks,loc.int_syst_nr, std::move(singleton));
+    (sub_blocks,int_nr, std::move(singleton));
 }// |Rep_table::add_block_FA|
 
 
@@ -1687,9 +1687,8 @@ struct sub_triple {
 void Rep_table::add_block_FA_below
   (const StandardReprMod& srm, BitMap* subset, TwoRankFlags integrality)
 {
-  const locator loc = // this one remains with |loc.w| identity
-    inner_class().record_integrality(integrality);
-  common_context ctxt(*this,loc);
+  unsigned int int_nr = ic.record_integrality(integrality);
+  common_context ctxt(*this,ic.FA_locator(int_nr));
   Bruhat_generator gen(ctxt); // object to help generating Bruhat interval
   gen.block_below(srm); // generate Bruhat interval below |srm| into |pool|
 
@@ -1698,7 +1697,7 @@ void Rep_table::add_block_FA_below
   sl_list<sub_triple> sub_blocks;
   for (const StandardReprMod& elt : gen.listing()) // interval just generated
     // call a method defined below:
-    append_block_containing(elt,place_limit,loc.int_syst_nr, sub_blocks);
+    append_block_containing(elt,place_limit,int_nr, sub_blocks);
 
   // adapt elements for all |sub_blocks|, and extend |pool| if necessary
   const size_t limit = gen.listing().size(); // the generated Bruhat interval
@@ -1737,7 +1736,7 @@ void Rep_table::add_block_FA_below
   // remainder of Hasse diagram will be imported from swallowed sub-blocks
 
   swallow_then_append_singleton // defined below
-    (sub_blocks,loc.int_syst_nr, std::move(temp));
+    (sub_blocks,int_nr, std::move(temp));
 } // |Rep_table::add_block_FA_below|
 
 
@@ -1749,9 +1748,7 @@ void Rep_table::append_block_containing
   (const StandardReprMod& elt, size_t place_limit, unsigned int int_nr,
    sl_list<sub_triple>& sub_blocks)
 {
-  StandardReprMod elt_image = elt;
-  auto h = reduced_hash.match
-    (Reduced_param::reduce_at_FA(*this,elt_image,int_nr));
+  auto h = reduced_hash.match(Reduced_param::reduce_at_FA(*this,elt,int_nr));
   if (h==place.size()) // block element has new reduced hash value
     place.emplace_back(bl_it(),-1); // create slot; both fields filled later
   else if (h<place_limit) // then a similar parameter was known
@@ -1760,6 +1757,7 @@ void Rep_table::append_block_containing
     auto hit = [sub] (const sub_triple& tri)->bool { return tri.bp==sub; };
     if (std::none_of(sub_blocks.begin(),sub_blocks.end(),hit))
     { // now we must actually add a block to |sub_blocks|
+      StandardReprMod elt_image = elt; // need a variable
       block_modifier bm =
 	make_relative_to(sub->representative(place[h].second),
 			 elt_image,ic.FA_locator(int_nr));
@@ -1860,7 +1858,7 @@ blocks::common_block& Rep_table::lookup_full_block
   WeylWord ww;
   TwoRankFlags integrality = // a descriptor of a fundamental alcove facet
     weyl::FA_integral_system(root_datum(),sr.gamma(),ww);
-  locator loc = ic.record_integrality(integrality);
+  locator loc = ic.FA_locator(ic.record_integrality(integrality));
   extend(ww,loc); // now |loc.w| moves FA facet to original (non FA) facet
 
   auto srm_image = srm; // copy that will be move to have a FA integral system
@@ -1890,7 +1888,7 @@ blocks::common_block& Rep_table::lookup
   WeylWord ww;
   TwoRankFlags integrality = // a descriptor of a fundamental alcove facet
     weyl::FA_integral_system(root_datum(),sr.gamma(),ww);
-  locator loc = ic.record_integrality(integrality);
+  locator loc = ic.FA_locator(ic.record_integrality(integrality));
   extend(ww,loc); // now |loc.w| moves FA facet to original (non FA) facet
 
   auto srm_image = srm; // copy that will be move to have a FA integral system
