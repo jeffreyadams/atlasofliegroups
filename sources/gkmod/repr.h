@@ -653,10 +653,9 @@ class Rep_table : public Rep_context
   IntPolEntry::Pooltype poly_pool;
   ext_KL_hash_Table poly_hash;
 
-  using located_block = std::pair<blocks::common_block,locator>;
-  sl_list<located_block> block_list;
+  sl_list<blocks::common_block> block_list;
 
-  using bl_it = sl_list<located_block>::iterator;
+  using bl_it = sl_list<blocks::common_block>::iterator;
   std::vector<std::pair<bl_it, BlockElt> > place; // parallel to |reduced_pool|
 
   using KTF_entry = std::pair<level,K_repr::KT_pol>;
@@ -763,7 +762,7 @@ class Rep_table : public Rep_context
      sl_list<sub_triple>& sub_blocks);
   void swallow_then_append_singleton // import and erase |subs|, then add |tail|
     (const sl_list<sub_triple>& subs, const locator& loc,
-     sl_list<located_block>&& tail);
+     sl_list<blocks::common_block>&& tail);
 }; // |Rep_table|
 
 

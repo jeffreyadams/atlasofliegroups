@@ -291,41 +291,6 @@ StandardReprMod Rep_context::inner_twisted(const StandardReprMod& z) const
 }
 
 /*
-   The |evs_reduced| field of a |Reduced_param| encodes the evaluations of the
-   value $\gamma-\lambda$ of a parameter on (simply-) integral coroots for
-   $\gamma$. However, since $\lambda$ is defined only modulo image lattice of
-   $1-\theta$, the |evs_reduced| values are effectively reduced modulo the image
-   of that lattice under the integral coroot evaluation map |codec.internalise|.
-   It may therefore happen, for two |StandardReprMod| values with the same
-   integral system attitude and producing the same |Reduced_param|, that their
-   coroot evaluations at some integral roots differ; however the integral coroot
-   evaluation of the difference of their $\gamma-\lambda$ must must lie in the
-   latter lattice image. The function |im_theta_1_correction| makes this explicit:
-   given such a difference |diff|, it produces a weight in the image of
-   $1-\theta$ that has identical integral coroot evaluations as |diff|.
- */
-
-// fixed choice in |(1-theta)X^*| of element given integral coroots evaluations
-// uses idempotence for any |codec| of: (out*.) o (. / diagonal) o internalise
-Weight Rep_context::im_theta_1_correction (const RatWeight& diff, const codec& cd)
-  const
-{
-  auto eval_v = cd.internalise(diff);
-  { unsigned int i;
-    for (i=0; i<cd.diagonal.size(); ++i)
-    {
-      assert(eval_v[i]%cd.diagonal[i]==0);
-      eval_v[i]/=cd.diagonal[i];
-    }
-    for (; i<eval_v.size(); ++i)
-      assert(eval_v[i]==0); // trailing entries are zero
-    eval_v.resize(cd.diagonal.size()); // truncate them
-  }
-
-  return cd.out * eval_v;
-} // |im_theta_1_correction|
-
-/*
    The purpose of |Rep_context::make_relative_to| is to make a |block_modifier|
    that will transform a stored block (which always has an integrality datum
    corresponding to a facet of the fundamental alcove) containing a |stored_srm|
@@ -357,6 +322,42 @@ block_modifier Rep_context::make_relative_to
   }
   return block_modifier(std::move(diff),std::move(loc));
 } // |make_relative_to|
+
+/*
+   The |evs_reduced| field of a |Reduced_param| encodes the evaluations of the
+   value $\gamma-\lambda$ of a parameter on (simply-) integral coroots for
+   $\gamma$. However, since $\lambda$ is defined only modulo image lattice of
+   $1-\theta$, the |evs_reduced| values are effectively reduced modulo the image
+   of that lattice under the integral coroot evaluation map |codec.internalise|.
+   It may therefore happen, for two |StandardReprMod| values with the same
+   integral system attitude and producing the same |Reduced_param|, that their
+   coroot evaluations at some integral roots differ; however the integral coroot
+   evaluation of the difference of their $\gamma-\lambda$ must must lie in the
+   latter lattice image.
+
+   The function |im_theta_1_correction| makes this explicit: given such a
+   difference |diff|, it produces a weight in the image of $1-\theta$ that has
+   identical integral coroot evaluations as |diff|. It computes a fixed choice
+   in |(1-theta)X^*| of element given integral coroot evaluations. It uses
+   idempotence for any |codec| of $(out*.) o (. / diagonal) o internalise.
+ */
+Weight Rep_context::im_theta_1_correction
+  (const RatWeight& diff, const codec& cd) const
+{
+  auto eval_v = cd.internalise(diff);
+  { unsigned int i;
+    for (i=0; i<cd.diagonal.size(); ++i)
+    {
+      assert(eval_v[i]%cd.diagonal[i]==0);
+      eval_v[i]/=cd.diagonal[i];
+    }
+    for (; i<eval_v.size(); ++i)
+      assert(eval_v[i]==0); // trailing entries are zero
+    eval_v.resize(cd.diagonal.size()); // truncate them
+  }
+
+  return cd.out * eval_v;
+} // |im_theta_1_correction|
 
 void Rep_context::shift (const RatWeight& amount, StandardReprMod& srm) const
 {
@@ -1547,14 +1548,9 @@ void Rep_table::add_block_FA
 
   const locator loc = // this one remains with |loc.w| identity
     inner_class().record_integrality(integrality);
-  sl_list<located_block> singleton; // we must use this temporary singleton
+  sl_list<common_block> singleton; // we must use this temporary singleton
   auto& block = // reference to block constructed here
-    singleton.emplace_back // build full block in place
-    (std::piecewise_construct, // indicates construction, not passing, of args
-     std::tuple<const common_context&,const StandardReprMod&>
-     (common_context(*this,loc),srm), // arguments of full |common_block| ctor
-     std::tuple<const locator&>(loc) // single |locator&| argument
-    )->first;
+    *singleton.emplace_back(common_context(*this,loc),srm); // build full block
 
   // record current boundary of "old" |place| values, before adding any
   const size_t place_limit = place.size();
@@ -1745,16 +1741,9 @@ void Rep_table::add_block_FA_below
       gen.match(rep); // if new, add it to |pool|, beyond the |limit| marker
     }
 
-  // a |located_block| is a |std::pair| of a |common_block| and a |locator|
-  sl_list<located_block> temp; // must use temporary singleton
-  auto& block = temp.emplace_back // construct partial block and get a reference
-    // what follows constructs the |std::pair| from freshly constructed parts
-    (std::piecewise_construct // signal that tuples unwrap to constructor args
-     ,std::tuple<const common_context&,std::vector<StandardReprMod>>
-     (ctxt,gen.listing()) // arguments of partial |common_block| constructor
-     // note that vector is copied (to be sorted in ctor); |gen| is unchanged
-    ,std::tuple<const locator&>(loc) // |locator| copy constructor
-    )->first;
+  sl_list<common_block> temp; // must use temporary singleton
+  auto& block = // reference to the |common_block| constructed here
+    *temp.emplace_back(ctxt,gen.listing()); // construct partial block
 
   *subset=BitMap(block.size()); // this bitmap will be exported via |subset|
   sl_list<std::pair<BlockElt,BlockEltList> > partial_Hasse_diagram;
@@ -1799,7 +1788,7 @@ void Rep_table::append_block_containing
     place.emplace_back(bl_it(),-1); // create slot; both fields filled later
   else if (h<place_limit) // then a similar parameter was known
   { // record block pointer and offset of |elt| from its buddy in |sub_blocks|
-    common_block* sub = &place[h].first->first;
+    common_block* sub = &*place[h].first;
     auto hit = [sub] (const sub_triple& tri)->bool { return tri.bp==sub; };
     if (std::none_of(sub_blocks.begin(),sub_blocks.end(),hit))
     { // now we must actually add a block to |sub_blocks|
@@ -1816,11 +1805,11 @@ void Rep_table::append_block_containing
 // |this->block_list|, and extend |place| table for any new block elements
 void Rep_table::swallow_then_append_singleton
   (const sl_list<sub_triple>& subs, const locator& loc,
-   sl_list<located_block>&& tail)
+   sl_list<common_block>&& tail)
 {
   assert(loc.w==WeylElt());
   assert(tail.size()==1);
-  common_block& block = tail.front().first;
+  common_block& block = tail.front();
 
   // swallow |subs|, and remove them from |block_list| array using |block_erase|
   for (const auto& sub : subs) // swallow sub-blocks
@@ -1910,15 +1899,14 @@ blocks::common_block& Rep_table::lookup_full_block
   auto rp = // a value only used for hashing block elements up to W-equivalence
     Reduced_param::reduce_FA(*this,srm_image,loc);
   auto h = reduced_hash.find(rp);
-  if (h==reduced_hash.empty or not place[h].first->first.is_full())
+  if (h==reduced_hash.empty or not place[h].first->is_full())
   { // now first generate and add a new full block (swallowing any older ones)
     add_block_FA(srm_image,integrality); // this stores the block in |place|
     h = reduced_hash.find(rp); // block containing |srm| is now present
     assert(h<place.size());
   }
-  auto& block_loc = *place[h].first;
+  auto& block = *place[h].first;
   which = place[h].second;
-  auto& block = block_loc.first;
   assert(block.is_full());
   auto stored_srm = block.representative(which);
   bm = make_relative_to(stored_srm, srm_image,std::move(loc));
@@ -1949,8 +1937,7 @@ blocks::common_block& Rep_table::lookup
     h = reduced_hash.find(rp); // block containing |srm| is now present
     assert(h<place.size());
   }
-  auto& block_loc = *place[h].first;
-  auto& block = block_loc.first;
+  auto& block = *place[h].first;
   auto stored_srm = block.representative(which = place[h].second);
   bm = make_relative_to(stored_srm, srm_image,std::move(loc));
   return block; // use block of related |StandardReprMod| as ours
