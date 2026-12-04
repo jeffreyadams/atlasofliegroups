@@ -1131,6 +1131,11 @@ repr::locator InnerClass::record_integrality(TwoRankFlags integrality)
   if (int_nr==int_table.size()) // then contruct and store |integral_datum_item|
     int_table.emplace_back(*this,e.int_poscoroots);
 
+  return FA_locator(int_nr);
+}
+
+repr::locator InnerClass::FA_locator(unsigned int int_nr)
+{
   repr::locator loc;
   loc.int_syst_nr = int_nr;
   const SubSystem& int_sys = int_table[int_nr].int_system();

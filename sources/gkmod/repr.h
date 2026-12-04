@@ -216,7 +216,9 @@ public:
   Reduced_param(Reduced_param&&) = default;
   Reduced_param& operator=(Reduced_param&&) = default;
 
-  static Reduced_param reduce_FA // factory function
+  static Reduced_param reduce_at_FA // factory function
+    (const Rep_context& rc, const StandardReprMod& srm, unsigned int int_nr);
+  static Reduced_param reduce // factory function
     (const Rep_context& rc, StandardReprMod& srm, const locator& loc);
 
   using Pooltype = std::vector<Reduced_param>;
@@ -758,10 +760,10 @@ class Rep_table : public Rep_context
   // add a full block, assuming has trivial attitude
   void add_block_FA (const StandardReprMod& srm, TwoRankFlags integrality);
   void append_block_containing // maybe appends an item to |sub_blocks|
-    (const StandardReprMod& elt, size_t place_limit, locator block_loc,
+    (const StandardReprMod& elt, size_t place_limit, unsigned int int_nr,
      sl_list<sub_triple>& sub_blocks);
   void swallow_then_append_singleton // import and erase |subs|, then add |tail|
-    (const sl_list<sub_triple>& subs, const locator& loc,
+    (const sl_list<sub_triple>& subs, unsigned int int_nr,
      sl_list<blocks::common_block>&& tail);
 }; // |Rep_table|
 

@@ -135,11 +135,9 @@ void Rep_context::extend (const WeylWord& ww, locator& loc) const
   images.sort();
 }
 
-Reduced_param Reduced_param::reduce_FA
-  (const Rep_context& rc, StandardReprMod& srm, const locator& loc)
+Reduced_param Reduced_param::reduce_at_FA
+(const Rep_context& rc, const StandardReprMod& srm, unsigned int int_nr)
 {
-  rc.transform<true>(loc.w,srm); // make integrality that of our FA facet
-  auto int_nr = loc.int_syst_nr;
   const codec cdc = // aux object to further reduce |srm| to a |Reduced_param|
     rc.inner_class().build_codec(int_nr,rc.kgb().inv_nr(srm.x()));
   int_Vector evs = cdc.internalise(srm.gamma_lambda());
@@ -149,7 +147,14 @@ Reduced_param Reduced_param::reduce_FA
     reduction = d*reduction + arithmetic::remainder(evs[i],d);
   }
   return Reduced_param{ srm.x(), int_nr, reduction };
-} // |reduce_FA|
+} // |reduce_at_FA|
+
+Reduced_param Reduced_param::reduce
+  (const Rep_context& rc, StandardReprMod& srm, const locator& loc)
+{
+  rc.transform<true>(loc.w,srm); // make integrality that of our FA facet
+  return reduce_at_FA(rc,srm,loc.int_syst_nr);
+} // |reduce|
 
 size_t Reduced_param::hashCode(size_t modulus) const
 { size_t hash = (2049ull * x + int_sys_nr)*17 + evs_reduced;
@@ -1558,10 +1563,10 @@ void Rep_table::add_block_FA
   sl_list<sub_triple> sub_blocks;
   for (BlockElt z=0; z<block.size(); ++z)
     append_block_containing // defined below
-      (block.representative(z),place_limit,loc, sub_blocks);
+      (block.representative(z),place_limit,loc.int_syst_nr, sub_blocks);
 
   swallow_then_append_singleton // defined below
-    (sub_blocks,loc, std::move(singleton));
+    (sub_blocks,loc.int_syst_nr, std::move(singleton));
 }// |Rep_table::add_block_FA|
 
 
@@ -1729,7 +1734,8 @@ void Rep_table::add_block_FA_below
   const size_t place_limit = place.size(); // record this before the loop runs
   sl_list<sub_triple> sub_blocks;
   for (const StandardReprMod& elt : gen.listing()) // interval just generated
-    append_block_containing(elt,place_limit,loc, sub_blocks); // defined below
+    // call a method defined below:
+    append_block_containing(elt,place_limit,loc.int_syst_nr, sub_blocks);
 
   // adapt elements for all |sub_blocks|, and extend |pool| if necessary
   const size_t limit = gen.listing().size(); // the generated Bruhat interval
@@ -1768,7 +1774,7 @@ void Rep_table::add_block_FA_below
   // remainder of Hasse diagram will be imported from swallowed sub-blocks
 
   swallow_then_append_singleton // defined below
-    (sub_blocks,loc, std::move(temp));
+    (sub_blocks,loc.int_syst_nr, std::move(temp));
 } // |Rep_table::add_block_FA_below|
 
 
@@ -1777,13 +1783,12 @@ void Rep_table::add_block_FA_below
    on the list).
 */
 void Rep_table::append_block_containing
-  (const StandardReprMod& elt, size_t place_limit, locator block_loc,
+  (const StandardReprMod& elt, size_t place_limit, unsigned int int_nr,
    sl_list<sub_triple>& sub_blocks)
 {
-  assert(block_loc.w==WeylElt());
   StandardReprMod elt_image = elt;
-  auto h =
-    reduced_hash.match(Reduced_param::reduce_FA(*this,elt_image,block_loc));
+  auto h = reduced_hash.match
+    (Reduced_param::reduce_at_FA(*this,elt_image,int_nr));
   if (h==place.size()) // block element has new reduced hash value
     place.emplace_back(bl_it(),-1); // create slot; both fields filled later
   else if (h<place_limit) // then a similar parameter was known
@@ -1794,7 +1799,7 @@ void Rep_table::append_block_containing
     { // now we must actually add a block to |sub_blocks|
       block_modifier bm =
 	make_relative_to(sub->representative(place[h].second),
-			 elt_image,std::move(block_loc));
+			 elt_image,inner_class().FA_locator(int_nr));
       assert(sub->is_integral_orthogonal(bm.shift));
       sub_blocks.emplace_back(sub,h,std::move(bm));
     }
@@ -1804,10 +1809,9 @@ void Rep_table::append_block_containing
 // after incorporating data from |subs|, append the |tail| singleton to
 // |this->block_list|, and extend |place| table for any new block elements
 void Rep_table::swallow_then_append_singleton
-  (const sl_list<sub_triple>& subs, const locator& loc,
+  (const sl_list<sub_triple>& subs, unsigned int int_nr,
    sl_list<common_block>&& tail)
 {
-  assert(loc.w==WeylElt());
   assert(tail.size()==1);
   common_block& block = tail.front();
 
@@ -1847,8 +1851,8 @@ void Rep_table::swallow_then_append_singleton
 	gamlam.dot(root_datum().coroot(alpha)); // asserts it is integral
     }
 #endif
-    StandardReprMod tmp = block.representative(z);
-    auto h = reduced_hash.find(Reduced_param::reduce_FA(*this,tmp,loc));
+    auto rp = Reduced_param::reduce_at_FA(*this,block.representative(z),int_nr);
+    auto h = reduced_hash.find(rp);
     assert(h!=reduced_hash.empty);
     place[h] = std::make_pair(new_block_it,z);
   }
@@ -1897,7 +1901,7 @@ blocks::common_block& Rep_table::lookup_full_block
 
   auto srm_image = srm; // copy that will be move to have a FA integral system
   auto rp = // a value only used for hashing block elements up to W-equivalence
-    Reduced_param::reduce_FA(*this,srm_image,loc);
+    Reduced_param::reduce(*this,srm_image,loc);
   auto h = reduced_hash.find(rp);
   if (h==reduced_hash.empty or not place[h].first->is_full())
   { // now first generate and add a new full block (swallowing any older ones)
@@ -1926,7 +1930,7 @@ blocks::common_block& Rep_table::lookup
 
   auto srm_image = srm; // copy that will be move to have a FA integral system
   auto rp = // a value only used for hashing block elements up to W-equivalence
-    Reduced_param::reduce_FA(*this,srm_image,loc);
+    Reduced_param::reduce(*this,srm_image,loc);
 
   assert(reduced_hash.size()==place.size()); // should be in sync at this point
   auto h = reduced_hash.find(rp); // look up modulo $X^*+integral^\perp$
