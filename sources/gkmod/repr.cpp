@@ -119,7 +119,7 @@ void Rep_context::extend (const WeylWord& ww, locator& loc) const
   sl_list<RootNbr>& images = loc.simp_int; // positive generators of the system
   for (unsigned int i=ww.size(); i-->0; )
   { weyl::Generator s=ww[i];
-    RootNbr alpha = root_datum().simpleRootNbr(s);
+    RootNbr alpha = rd.simpleRootNbr(s);
     // only incorporate |s| if |alpha| is not in the subsystem:
     if (std::none_of(images.wcbegin(),images.wcend(),
 		     [alpha](RootNbr im){ return im==alpha; }))
@@ -172,12 +172,11 @@ Rep_context::Rep_context(RealReductiveGroup &G_R)
 {}
 
 const TwistedInvolution Rep_context::involution_of_Cartan(size_t cn) const
-{ return inner_class().involution_of_Cartan(cn); }
+{ return ic.involution_of_Cartan(cn); }
 
 // Height is $\max_{w\in W} \< \rho^v*w , (\theta+1)\gamma >$
 unsigned int Rep_context::height(Weight theta_plus_1_gamma) const
 {
-  const auto& rd=root_datum();
   int result = rd.dual_twoRho().dot(rd.make_dominant(theta_plus_1_gamma));
   assert(result>=0); assert(result%2==0);
   return static_cast<unsigned int>(result/2);
@@ -186,26 +185,24 @@ unsigned int Rep_context::height(Weight theta_plus_1_gamma) const
 RatWeight Rep_context::gamma
   (KGBElt x, const Weight& lambda_rho, const RatWeight& nu) const
 {
-  const InvolutionTable& i_tab = involution_table();
-  const RatWeight lambda = rho(root_datum())+lambda_rho;
+  const RatWeight lambda = rho(rd)+lambda_rho;
   const RatWeight diff = lambda - nu;
-  const RatWeight theta_diff(i_tab.matrix(kgb().inv_nr(x))*diff.numerator(),
+  const RatWeight theta_diff(i_tab.matrix(KGB_set.inv_nr(x))*diff.numerator(),
 			     diff.denominator()); // theta(lambda-nu)
   return ((lambda+nu+theta_diff)/=2).normalize();
 }
 
 const WeightInvolution& Rep_context::theta (const StandardRepr& z) const
-{ return involution_table().matrix(kgb().inv_nr(z.x())); }
+{ return i_tab.matrix(KGB_set.inv_nr(z.x())); }
 
 Weight Rep_context::lambda_rho(const StandardRepr& z) const
 {
-  const InvolutionNbr i_x = kgb().inv_nr(z.x());
-  const InvolutionTable& i_tab = involution_table();
+  const InvolutionNbr i_x = KGB_set.inv_nr(z.x());
   const WeightInvolution& theta = i_tab.matrix(i_x);
 
 
   // recover $\lambda-\rho$ from doubled projections on eigenspaces $\theta$
-  const RatWeight gam_rho = z.gamma() - rho(root_datum());
+  const RatWeight gam_rho = z.gamma() - rho(rd);
   auto th1_gam_rho_num = // numerator of $(1+\theta)*(\gamma-\rho)$, 64 bits
     gam_rho.numerator() + theta*gam_rho.numerator();
 
@@ -224,11 +221,10 @@ Weight Rep_context::lambda_rho(const StandardRepr& z) const
 RatWeight Rep_context::gamma_lambda
   (InvolutionNbr i_x,  const TorusPart& y_bits, const RatWeight& gamma) const
 {
-  const InvolutionTable& i_tab = involution_table();
   const WeightInvolution& theta = i_tab.matrix(i_x);
 
   // |y_lift(i_x,y_bits==(1-theta)*(lambda-rho)|; get |(1-theta)(gamma-lambda)|
-  const RatWeight gamma_rho = gamma - rho(root_datum());
+  const RatWeight gamma_rho = gamma - rho(rd);
   return (gamma_rho-theta*gamma_rho - i_tab.y_lift(i_x,y_bits))
     /static_cast<arithmetic::Numer_t>(2);
 }
@@ -237,8 +233,7 @@ RatWeight Rep_context::gamma_lambda
 // change from subtracting |(1-theta)*rho| to adding |(1+theta)*rho|
 RatWeight Rep_context::gamma_lambda_rho (const StandardRepr& sr) const
 {
-  const InvolutionTable& i_tab = involution_table();
-  InvolutionNbr i_x = kgb().inv_nr(sr.x());
+  InvolutionNbr i_x = KGB_set.inv_nr(sr.x());
   const WeightInvolution& theta = i_tab.matrix(i_x);
   const RatWeight& gamma = sr.gamma();
 
@@ -249,24 +244,20 @@ RatWeight Rep_context::gamma_lambda_rho (const StandardRepr& sr) const
 
 RatWeight Rep_context::gamma_0 (const StandardRepr& z) const
 {
-  const InvolutionTable& i_tab = involution_table();
-  const auto& theta = i_tab.matrix(kgb().inv_nr(z.x()));
+  const auto& theta = i_tab.matrix(KGB_set.inv_nr(z.x()));
   return ((z.gamma()+theta*z.gamma())/=2).normalize();
 }
 
 RatWeight Rep_context::nu(const StandardRepr& z) const
 {
-  const InvolutionTable& i_tab = involution_table();
-  const auto& theta = i_tab.matrix(kgb().inv_nr(z.x()));
+  const auto& theta = i_tab.matrix(KGB_set.inv_nr(z.x()));
   return ((z.gamma()-theta*z.gamma())/=2).normalize();
 }
 
 
 bool Rep_context::is_parity_at_0(RootNbr i,const StandardRepr& z) const
 {
-  const RootDatum& rd = root_datum();
-  const InvolutionNbr i_x = kgb().inv_nr(z.x());
-  const InvolutionTable& i_tab = involution_table();
+  const InvolutionNbr i_x = KGB_set.inv_nr(z.x());
   const RootNbrSet& real_roots = i_tab.real_roots(i_x);
   assert(real_roots.isMember(i));
   const RootNbrSet non_real_roots = ~real_roots; // the complement
@@ -282,16 +273,16 @@ bool Rep_context::is_parity_at_0(RootNbr i,const StandardRepr& z) const
 
 bool Rep_context::is_parity(RootNbr i,const StandardRepr& z) const
 {
-  assert(involution_table().real_roots(kgb().inv_nr(z.x())).isMember(i));
-  RatNum eval = z.gamma().dot_Q(root_datum().coroot(i)).normalize();
+  assert(i_tab.real_roots(KGB_set.inv_nr(z.x())).isMember(i));
+  RatNum eval = z.gamma().dot_Q(rd.coroot(i)).normalize();
   assert(eval.denominator()==1); // must be an integral coroot
   return is_parity_at_0(i,z) == (eval.numerator()%2==0);
 }
 
 StandardReprMod Rep_context::inner_twisted(const StandardReprMod& z) const
 {
-  const auto& delta = inner_class().distinguished();
-  return StandardReprMod::build(*this,kgb().twisted(z.x(),delta),
+  const auto& delta = ic.distinguished();
+  return StandardReprMod::build(*this,KGB_set.twisted(z.x(),delta),
 				delta*z.gamma_lambda());
 }
 
@@ -321,7 +312,7 @@ block_modifier Rep_context::make_relative_to
   if (not diff.is_zero()) // optimize the fairly frequent zero difference case
   { // now ensure |result| is just orthogonal to integral system
     const codec cdc =
-      inner_class().build_codec(loc.int_syst_nr,kgb().inv_nr(srm.x()));
+      ic.build_codec(loc.int_syst_nr,KGB_set.inv_nr(srm.x()));
     diff -= im_theta_1_correction(diff,cdc);
     assert((cdc.coroots_matrix*diff).is_zero()); // check goal was achieved
   }
@@ -367,15 +358,13 @@ Weight Rep_context::im_theta_1_correction
 void Rep_context::shift (const RatWeight& amount, StandardReprMod& srm) const
 {
   srm.gamlam += amount;
-  involution_table().real_unique(kgb().inv_nr(srm.x()),srm.gamlam);
+  i_tab.real_unique(KGB_set.inv_nr(srm.x()),srm.gamlam);
 } // |shift|
 
 // |z| standard means (weakly) dominant on the (simply-)imaginary roots
 bool Rep_context::is_standard(const StandardRepr& z) const
 {
-  const RootDatum& rd = root_datum();
-  const InvolutionNbr i_x = kgb().inv_nr(z.x());
-  const InvolutionTable& i_tab = involution_table();
+  const InvolutionNbr i_x = KGB_set.inv_nr(z.x());
   const Ratvec_Numer_t& numer = z.gamma().numerator();
 
   for (unsigned i=0; i<i_tab.imaginary_rank(i_x); ++i)
@@ -391,16 +380,14 @@ bool Rep_context::is_standard(const StandardRepr& z) const
 // code assumes |is_standard(z)|, namely |gamma| is dominant on imaginary roots
 bool Rep_context::is_nonzero(const StandardRepr& z) const
 {
-  const RootDatum& rd = root_datum();
-  const InvolutionNbr i_x = kgb().inv_nr(z.x());
-  const InvolutionTable& i_tab = involution_table();
+  const InvolutionNbr i_x = KGB_set.inv_nr(z.x());
   const Ratvec_Numer_t& numer = z.gamma().numerator();
 
   for (unsigned i=0; i<i_tab.imaginary_rank(i_x); ++i)
   {
     const RootNbr alpha = i_tab.imaginary_basis(i_x,i);
     if (rd.coroot(alpha).dot(numer)==0 and // simple-imaginary, singular
-	not kgb().simple_imaginary_grading(z.x(),alpha)) // and compact
+	not KGB_set.simple_imaginary_grading(z.x(),alpha)) // and compact
       return false;
   }
   return true;
@@ -418,8 +405,7 @@ bool Rep_context::is_normal(const StandardRepr& z) const
 bool Rep_context::is_semifinal(const StandardRepr& z) const
 {
   const RootDatum& rd = root_datum();
-  const InvolutionNbr i_x = kgb().inv_nr(z.x());
-  const InvolutionTable& i_tab = involution_table();
+  const InvolutionNbr i_x = KGB_set.inv_nr(z.x());
   const RootNbrSet pos_real = i_tab.real_roots(i_x) & rd.posroot_set();
   const Weight test_wt = i_tab.y_lift(i_x,z.y()) // $(1-\theta)(\lambda-\rho)$
 	   + rd.twoRho()-rd.twoRho(pos_real); // replace $\rho$ by $\rho_R$
@@ -436,11 +422,9 @@ bool Rep_context::is_semifinal(const StandardRepr& z) const
 
 bool Rep_context::is_final(const StandardRepr& z) const
 {
-  const RootDatum& rd = root_datum();
-  const InvolutionTable& i_tab = involution_table();
   const auto& numer = z.gamma().numerator();
   KGBElt x=z.x();
-  const InvolutionNbr i_x = kgb().inv_nr(x);
+  const InvolutionNbr i_x = KGB_set.inv_nr(x);
 
   for (weyl::Generator s=0; s<rd.semisimple_rank(); ++s)
   {
@@ -448,10 +432,10 @@ bool Rep_context::is_final(const StandardRepr& z) const
     if (v<0)
       return false; // unless |gamma| is dominant, we just say "no"
     else if (v==0)
-      switch (kgb().status(s,x))
+      switch (KGB_set.status(s,x))
       {
       case gradings::Status::Complex:
-	if (kgb().isDescent(s,x))
+	if (KGB_set.isDescent(s,x))
 	  return false;
 	break;
       case gradings::Status::ImaginaryCompact:
@@ -470,10 +454,8 @@ unsigned int Rep_context::orientation_number(StandardRepr z) const
 {
   make_dominant(z);
 
-  const RootDatum& rd = root_datum();
   KGBElt x = z.x();
-  const InvolutionTable& i_tab = involution_table();
-  const InvolutionNbr i_x = kgb().inv_nr(x);
+  const InvolutionNbr i_x = KGB_set.inv_nr(x);
   RootNbrSet non_int_pos = rd.posroot_set();
   for (RootNbr alpha : integrality_poscoroots(rd,z.gamma()))
     non_int_pos.remove(rd.posRootNbr(alpha));
@@ -514,10 +496,10 @@ WeylElt Rep_context::complex_descent_w (KGBElt x, RankFlags singulars) const
   { RankFlags::iterator it; // need this explicitly for final |do|-|while| test
     do
       for (it=singulars.begin(); it(); ++it)
-	if (kgb().isComplexDescent(*it,x))
+	if (KGB_set.isComplexDescent(*it,x))
 	{
 	  auto s=*it;
-	  x = kgb().cross(s,x);
+	  x = KGB_set.cross(s,x);
 	  W.mult(w,s); // right multiply
 	  break; // out of the loop |for(it)|
 	} // |if(isComplexDescent)|
@@ -542,7 +524,7 @@ void Rep_context::make_dominant(StandardRepr& z) const
 	if (rd.simpleCoroot(s).dot(numer)<0)
 	{
 	  int offset; // used to pivot |lr| around $\rho_r-\rho$
-	  switch (kgb().status(s,x))
+	  switch (KGB_set.status(s,x))
 	  {
 	  case gradings::Status::Complex: offset = 1; break;
 	  case gradings::Status::Real:    offset = 0; break;
@@ -551,21 +533,17 @@ void Rep_context::make_dominant(StandardRepr& z) const
 	  }
 	  rd.simple_reflect(s,numer); // real or complex reflection of |gamma|
 	  rd.simple_reflect(s,lr,offset);
-	  x = kgb().cross(s,x);
+	  x = KGB_set.cross(s,x);
 	  break; // out of the loop |for(s)|
 	} // |if(v<0)| and |for(s)|
     while (s<rd.semisimple_rank()); // wait until inner loop runs to completion
   }
-  z.y_bits = involution_table().y_pack(kgb().inv_nr(x),lr);
+  z.y_bits = i_tab.y_pack(KGB_set.inv_nr(x),lr);
 } // |make_dominant|
 
 // apply sequence of cross actions by singular complex simple generators
 void Rep_context::complex_crosses (StandardRepr& z, const WeylElt& w) const
 {
-  const auto& rd = root_datum();
-#ifndef NDEBUG
-  const InvolutionTable& i_tab = involution_table();
-#endif
   auto& x = z.x_part; // directly operate on |x| component inside |z|
   Weight lr = lambda_rho(z);
   // |z.infinitesimal_char| is unchanged by singular reflections
@@ -573,21 +551,21 @@ void Rep_context::complex_crosses (StandardRepr& z, const WeylElt& w) const
   for (auto s : Weyl_group().word(w))
   {
     assert(rd.simpleCoroot(s).dot(z.gamma().numerator())==0);
-    assert(i_tab.is_complex_simple(kgb().inv_nr(x),s));
-    x = kgb().cross(s,x);
+    assert(i_tab.is_complex_simple(KGB_set.inv_nr(x),s));
+    x = KGB_set.cross(s,x);
     rd.simple_reflect(s, lr, 1);
   }
 
   // reinsert $y$ bits component
-  z.y_bits = involution_table().y_pack(kgb().inv_nr(x),lr);
+  z.y_bits = i_tab.y_pack(KGB_set.inv_nr(x),lr);
 }
 
 // auxiliary: move to canonical involution for (singular) |gens| subgroup of $W$
 void Rep_context::to_singular_canonical(RankFlags gens, StandardRepr& z) const
 { // simply-singular coroots are simple, so no need to construct a subsystem
-  TwistedInvolution tw = kgb().involution(z.x_part); // copy to be modified
-  complex_crosses(z,Weyl_group().element(inner_class().canonicalize(tw,gens)));
-  assert(tw == kgb().involution(z.x_part)); // coherent changes to |tw| and |z|
+  TwistedInvolution tw = KGB_set.involution(z.x_part); // copy to be modified
+  complex_crosses(z,Weyl_group().element(ic.canonicalize(tw,gens)));
+  assert(tw == KGB_set.involution(z.x_part)); // coherent changes to |tw| and |z|
 }
 
 /*  Make dominant and descend though any singular complex descents
@@ -610,26 +588,26 @@ void Rep_context::deform_readjust(StandardRepr& z) const
   { weyl::Generator s; // this needs to survive the |for|, for |while| condition
     do
       for (s=0; s<rd.semisimple_rank(); ++s)
-	if (kgb().status(s,x) == gradings::Status::Complex)
+	if (KGB_set.status(s,x) == gradings::Status::Complex)
 	{
 	  auto eval = rd.simpleCoroot(s).dot(numer); // needed for sign only
 	  if (eval<0)
 	  { // we have crossed a complex simple coroot hyperplane
 	    rd.simple_reflect(s,numer); // complex reflection of |gamma|
 	    rd.simple_reflect(s,lr,1);
-	    x = kgb().cross(s,x);
+	    x = KGB_set.cross(s,x);
 	    break; // out of the loop |for(s)|
 	  }
-	  else if (eval==0 and kgb().isDescent(s,x))
+	  else if (eval==0 and KGB_set.isDescent(s,x))
 	  { // we are on a C- simple coroot hyperplane; |numer| will not change
 	    rd.simple_reflect(s,lr,1);
-	    x = kgb().cross(s,x);
+	    x = KGB_set.cross(s,x);
 	    break; // out of the loop |for(s)|: other complex descents possible
 	  }
       } // |for(s)|
     while (s<rd.semisimple_rank()); // wait until inner loop runs to completion
   }
-  z.y_bits = involution_table().y_pack(kgb().inv_nr(x),lr);
+  z.y_bits = i_tab.y_pack(KGB_set.inv_nr(x),lr);
 } // |deform_readjust|
 
 /* Make dominant, then move to an elected minumum of its singular complex
@@ -661,7 +639,7 @@ bool Rep_context::is_fixed (StandardRepr z, const WeightInvolution& delta) const
 // equivalence is equality after |make_dominant| and |to_singular_canonical|
 bool Rep_context::equivalent(StandardRepr z0, StandardRepr z1) const
 {
-  if (kgb().Cartan_class(z0.x_part)!=kgb().Cartan_class(z1.x_part))
+  if (KGB_set.Cartan_class(z0.x_part)!=KGB_set.Cartan_class(z1.x_part))
     return false; // this non-equivalence can be seen before |make_dominant|
 
   { // preempt failing of |make_dominant| on non standard parameters
@@ -698,7 +676,7 @@ template <bool left_to_right> void Rep_context::transform
   (const WeylElt& w, StandardReprMod& srm) const // here |w| is for |Weyl_group|
 {
   const auto& rd = root_datum(); // actions below use unfolded letters
-  const auto& kgb = this->kgb();
+  const auto& kgb = KGB_set;
   KGBElt& x = srm.x_part;
   auto& gln = srm.gamlam.numerator();
   const auto den = srm.gamlam.denominator();
@@ -735,7 +713,7 @@ template <bool left_to_right> void Rep_context::transform
       }
     }
   }
-  involution_table().real_unique(kgb.inv_nr(x),srm.gamlam);
+  i_tab.real_unique(kgb.inv_nr(x),srm.gamlam);
 } // |Rep_context::transform|
 
 StandardRepr Rep_context::sr_gamma
@@ -743,8 +721,7 @@ StandardRepr Rep_context::sr_gamma
 { // we use |lambda_rho| only for its real projection |(theta-1)/2*lambda_rho|
   // indeed there is no dependence within its $(1-\theta)(X^*)$-coset either
 
-  const InvolutionTable& i_tab = involution_table();
-  auto i_x = kgb().inv_nr(x);
+  auto i_x = KGB_set.inv_nr(x);
   const auto& theta = i_tab.matrix(i_x);
   auto th1_gamma_num = // numerator of $(1+\theta)*\gamma$ as 64-bits vector
     gamma.numerator()+theta*gamma.numerator();
@@ -772,8 +749,7 @@ StandardRepr Rep_context::sr_gamma
 StandardRepr Rep_context::sr_gamma
   (KGBElt x, const Weight& lambda_rho, RatWeight&& gamma) const
 {
-  const InvolutionTable& i_tab = involution_table();
-  auto i_x = kgb().inv_nr(x);
+  auto i_x = KGB_set.inv_nr(x);
   const auto& theta = i_tab.matrix(i_x);
   auto th1_gamma_num = // numerator of $(1+\theta)*\gamma$ as 64-bits vector
     gamma.numerator()+theta*gamma.numerator();
@@ -810,9 +786,7 @@ StandardRepr Rep_context::sr
 // factors in (0,1] for which scaling $\nu$ might give reducibility, increasing
 RatNumList Rep_context::reducibility_points(const StandardRepr& z) const
 {
-  const RootDatum& rd = root_datum();
-  const InvolutionNbr i_x = kgb().inv_nr(z.x());
-  const InvolutionTable& i_tab = involution_table();
+  const InvolutionNbr i_x = KGB_set.inv_nr(z.x());
   const Permutation& theta = i_tab.root_involution(i_x);
 
   const RatWeight& gamma = z.gamma();
@@ -926,9 +900,7 @@ RatNumList Rep_context::reducibility_points(const StandardRepr& z) const
 StandardRepr Rep_context::cross(weyl::Generator s, StandardRepr z) const
 {
   make_dominant(z);
-  const RootDatum& rd = root_datum();
-  const auto& i_tab = involution_table();
-  const KGB& kgb = this->kgb();
+  const KGB& kgb = KGB_set;
   const RatWeight& gamma = z.gamma(); // now get the infinitesimal character
   const SubSystem& subsys = SubSystem::integral(rd,gamma);
 
@@ -947,10 +919,8 @@ StandardRepr Rep_context::cross(weyl::Generator s, StandardRepr z) const
 StandardRepr Rep_context::cross(const Weight& alpha, StandardRepr z) const
 {
   // this method does not apply or require any form of making |z| dominant first
-  const RootDatum& rd = root_datum();
   KGBElt x= z.x_part;
-  InvolutionNbr i_x = kgb().inv_nr(x);
-  const InvolutionTable& i_tab = involution_table();
+  InvolutionNbr i_x = KGB_set.inv_nr(x);
 
   const RatWeight& gamma=z.infinitesimal_char; // integrally dominant
   const RootNbr rt = rd.root_index(alpha);
@@ -965,7 +935,7 @@ StandardRepr Rep_context::cross(const Weight& alpha, StandardRepr z) const
   Ratvec_Numer_t& lambda_numer = gam_lam_shifted.numerator();
 
   // transform |x|, |i_x|, and |gam_lam_shifted|, reflecting them by |alpha|
-  i_x = kgb().inv_nr( x = kgb().cross(rd.reflection_word(rt),x) );
+  i_x = KGB_set.inv_nr( x = KGB_set.cross(rd.reflection_word(rt),x) );
   rd.reflect(rt,lambda_numer);
 
   // shift back by $\rho_\R$ at (now) destination |i_x|
@@ -978,9 +948,7 @@ StandardRepr Rep_context::cross(const Weight& alpha, StandardRepr z) const
 StandardRepr Rep_context::Cayley(weyl::Generator s, StandardRepr z) const
 {
   make_dominant(z);
-  const RootDatum& rd = root_datum();
-  const auto& i_tab = involution_table();
-  const KGB& kgb = this->kgb();
+  const KGB& kgb = KGB_set;
   const RatWeight& gamma = z.gamma(); // now get the infinitesimal character
   const SubSystem& subsys = SubSystem::integral(rd,gamma);
   const auto parent_s = subsys.parent_nr_simple(s);
@@ -1059,10 +1027,8 @@ Weight Cayley_shift (const InnerClass& G,
 WeylWord // for |subsys|
 Rep_context::make_dominant(StandardRepr& z,const SubSystem& subsys) const
 {
-  const RootDatum& rd = root_datum();
   KGBElt& x= z.x_part; // thiss component will be modified in place
-  InvolutionNbr i_x = kgb().inv_nr(x);
-  const InvolutionTable& i_tab = involution_table();
+  InvolutionNbr i_x = KGB_set.inv_nr(x);
 
   // the following are non-|const|, and modified in the loop below
   Weight lambda2_shifted = (lambda_rho(z)*=2)
@@ -1086,7 +1052,7 @@ Rep_context::make_dominant(StandardRepr& z,const SubSystem& subsys) const
 
 	  // reflect |gamma| by |alpha|
 	  gamma_num.subtract(rd.root(alpha).begin(),v);
-	  i_x = kgb().inv_nr( x = kgb().cross(rd.reflection_word(alpha),x) );
+	  i_x = KGB_set.inv_nr( x = KGB_set.cross(rd.reflection_word(alpha),x) );
 	  rd.reflect(alpha,lambda2_shifted);
 	  break; // out of the loop |for(s)|
 	} // |if(v<0)|
@@ -1101,9 +1067,7 @@ Rep_context::make_dominant(StandardRepr& z,const SubSystem& subsys) const
 
 StandardRepr Rep_context::any_Cayley(const Weight& alpha, StandardRepr z) const
 {
-  const RootDatum& rd = root_datum();
-  const KGB& kgb = this->kgb();
-  const InvolutionTable& i_tab = involution_table();
+  const KGB& kgb = KGB_set;
   const SubSystem& subsys = SubSystem::integral(rd,z.infinitesimal_char);
 
   // prepare: move to a situation with integrally dominant infinitesimal char.
@@ -1152,7 +1116,7 @@ StandardRepr Rep_context::any_Cayley(const Weight& alpha, StandardRepr z) const
   x = kgb.cross(x,ww); // finally cross back
 
   lr += // apply shift depending on distance from being simply-real upstairs
-    Cayley_shift(inner_class(),ascent ? kgb.inv_nr(x) : inv0,ww);
+    Cayley_shift(ic,ascent ? kgb.inv_nr(x) : inv0,ww);
   z = sr_gamma(x,lr,infin_char);
 
   return z;
@@ -1197,17 +1161,16 @@ retry:
 StandardRepr Rep_context::inner_twisted(StandardRepr z) const
 {
   make_dominant(z);
-  return twisted(z,inner_class().distinguished());
+  return twisted(z,ic.distinguished());
 }
 
 StandardRepr Rep_context::twisted
   (StandardRepr z, const WeightInvolution& delta) const
 {
   assert(is_dominant(z)); // this is necessary to interpret |z.x()| correctly
-  const auto& i_tab = involution_table();
-  const InvolutionNbr i_x0 = kgb().inv_nr(z.x());
-  z.x_part = kgb().twisted(z.x_part,delta);
-  const InvolutionNbr i_x1 =  kgb().inv_nr(z.x()); // destination involution
+  const InvolutionNbr i_x0 = KGB_set.inv_nr(z.x());
+  z.x_part = KGB_set.twisted(z.x_part,delta);
+  const InvolutionNbr i_x1 =  KGB_set.inv_nr(z.x()); // destination involution
   z.y_bits = i_tab.y_act(i_x0,i_x1,z.y_bits,delta);
   z.infinitesimal_char = delta*z.infinitesimal_char;
   return z;
@@ -1284,7 +1247,7 @@ sr_term_list Rep_context::finals_for(StandardRepr z) const
 	rd.simpleCoroot(s).dot(gamma.numerator());
       if (eval>0)
 	continue; // when strictly dominant, nothing to do for |s|
-      switch (kgb().status(s,x))
+      switch (KGB_set.status(s,x))
       {
       case gradings::Status::ImaginaryCompact:
 	if (eval==0)
@@ -1297,8 +1260,8 @@ sr_term_list Rep_context::finals_for(StandardRepr z) const
 	if (eval==0)
 	  continue; // nothing to do for singular nci generator |s|
 	{ // |eval<0|: reflect, and also add Cayley transform terms
-	  KGBElt sx = kgb().cross(s,x);
-	  KGBElt Cx = kgb().cayley(s,x);
+	  KGBElt sx = KGB_set.cross(s,x);
+	  KGBElt Cx = KGB_set.cayley(s,x);
 	  StandardRepr t1 = sr_gamma(Cx,lr,gamma);
 	  assert( t1.height() < height );
 	  to_do.emplace(std::move(t1),coef);
@@ -1315,10 +1278,10 @@ sr_term_list Rep_context::finals_for(StandardRepr z) const
 	  goto restart;
 	}
       case gradings::Status::Complex:
-	if (eval==0 and not kgb().isDescent(s,x))
+	if (eval==0 and not KGB_set.isDescent(s,x))
 	  continue; // nothing to do for singular complex ascent
 	// now we are either not dominant for |s|, or a complex ascent
-	x = kgb().cross(s,x);
+	x = KGB_set.cross(s,x);
 	rd.simple_reflect(s,lr,1); // $-\rho$-based reflection
 	rd.simple_reflect(s,gamma.numerator());
 	// keep |coef| unchanged here
@@ -1329,16 +1292,16 @@ sr_term_list Rep_context::finals_for(StandardRepr z) const
 	  if (eval_lr%2 == 0) // whether non-parity
 	    continue; // nothing to do for a (singular) real nonparity root
 	  // now $\alpha_s$ is parity real root: replace by inverse Cayley(s)
-	  // |kgb()| can distinguish type 1 and type 2
+	  // |KGB_set| can distinguish type 1 and type 2
 	  lr -= rd.simpleRoot(s)*((eval_lr+1)/2); // project to wall for |s|
 	  assert( rd.simpleCoroot(s).dot(lr) == -1 );
-	  const KGBEltPair Cxs = kgb().inverseCayley(s,x);
+	  const KGBEltPair Cxs = KGB_set.inverseCayley(s,x);
 	  if (Cxs.second!=UndefKGB)
 	    to_do.emplace(sr_gamma(Cxs.second,lr,gamma),coef);
 	  to_do.emplace(sr_gamma(Cxs.first,lr,std::move(gamma)),coef);
 	  goto drop; // we have rewritten |current|, don't contribute it
 	} // (singular real root)
-	// |x = kgb().cross(s,x)|; real roots act trivially on KGB elements
+	// |x = KGB_set.cross(s,x)|; real roots act trivially on KGB elements
 	rd.simple_reflect(s,lr); // $0$-based reflection of $\lambda-\rho$
 	rd.simple_reflect(s,gamma.numerator());
 	// keep |coef| unchanged here
@@ -1711,14 +1674,14 @@ std::vector<StandardReprMod> Rep_table::Bruhat_below
   return std::move(gen).listing();
 } // |Rep_table::Bruhat_below|
 
-// A structure used in |Rep_table::add_block_below| and |Rep_table::add_block|
+// A structure used in |Rep_table::add_block| and |Rep_table::add_block_below|
 // For each sub_block, record |block| pointer, entry element, |block_modifier|
-// DO NOT record iterator into |block_list| which might get invalidated,
+// DO NOT record an iterator into |block_list| which might get invalidated,
 // access of iterator to |bp| through |place[h]| will be checked and corrected
 struct sub_triple {
   common_block* bp; unsigned long h; block_modifier bm;
-  sub_triple(common_block* bp, unsigned long h, block_modifier&& bm)
-    : bp(bp),h(h),bm(std::move(bm)) {}
+  sub_triple(common_block* bp, unsigned long hash, block_modifier&& bm)
+    : bp(bp),h(hash),bm(std::move(bm)) {}
 };
 
 void Rep_table::add_block_FA_below
@@ -1799,7 +1762,7 @@ void Rep_table::append_block_containing
     { // now we must actually add a block to |sub_blocks|
       block_modifier bm =
 	make_relative_to(sub->representative(place[h].second),
-			 elt_image,inner_class().FA_locator(int_nr));
+			 elt_image,ic.FA_locator(int_nr));
       assert(sub->is_integral_orthogonal(bm.shift));
       sub_blocks.emplace_back(sub,h,std::move(bm));
     }
@@ -1892,11 +1855,12 @@ blocks::common_block& Rep_table::lookup_full_block
   (const StandardRepr& sr,BlockElt& which, block_modifier& bm)
 {
   assert(is_dominant(sr));
+
   const auto srm = StandardReprMod::mod_reduce(*this,sr); // modulo $X^*$
   WeylWord ww;
   TwoRankFlags integrality = // a descriptor of a fundamental alcove facet
     weyl::FA_integral_system(root_datum(),sr.gamma(),ww);
-  locator loc = inner_class().record_integrality(integrality);
+  locator loc = ic.record_integrality(integrality);
   extend(ww,loc); // now |loc.w| moves FA facet to original (non FA) facet
 
   auto srm_image = srm; // copy that will be move to have a FA integral system
@@ -1921,11 +1885,12 @@ blocks::common_block& Rep_table::lookup
   (const StandardRepr& sr,BlockElt& which, block_modifier& bm)
 {
   assert(is_dominant(sr));
+
   auto srm = StandardReprMod::mod_reduce(*this,sr); // modulo $X^*$
   WeylWord ww;
   TwoRankFlags integrality = // a descriptor of a fundamental alcove facet
     weyl::FA_integral_system(root_datum(),sr.gamma(),ww);
-  locator loc = inner_class().record_integrality(integrality);
+  locator loc = ic.record_integrality(integrality);
   extend(ww,loc); // now |loc.w| moves FA facet to original (non FA) facet
 
   auto srm_image = srm; // copy that will be move to have a FA integral system
@@ -2177,7 +2142,7 @@ SR_poly Rep_table::KL_column_at_s(const StandardRepr& sr)
 
   BlockElt z; block_modifier bm;
   auto& block = lookup(sr,z,bm);
-  assert((involution_table().matrix(kgb().inv_nr(block.x(z)))*bm.shift+bm.shift)
+  assert((i_tab.matrix(KGB_set.inv_nr(block.x(z)))*bm.shift+bm.shift)
 	 .is_zero());
 
   const auto& gamma=sr.gamma();
@@ -2326,7 +2291,7 @@ sl_list<std::pair<StandardRepr,int> >
 
   BlockElt cur; block_modifier bm; auto& block = lookup(sr,cur,bm);
   assert(cur<block.size());
-  assert((involution_table().matrix(kgb().inv_nr(block.x(cur)))*bm.shift
+  assert((i_tab.matrix(KGB_set.inv_nr(block.x(cur)))*bm.shift
 	 +bm.shift).is_zero());
   const auto& gamma = sr.gamma();
 
@@ -2711,7 +2676,7 @@ const deformation_unit&
   if (z.gamma().denominator() > (1LL<<rank()))
     z = weyl::alcove_center(*this,z);
 
-  const auto& delta = inner_class().distinguished();
+  const auto& delta = ic.distinguished();
 
   auto h = alcove_hash.match(deformation_unit(*this,z,true));
   if (not pool[h].is_delta_fixed()) // previous value was from untwisted case
@@ -2919,7 +2884,7 @@ StandardReprMod common_context::up_Cayley
 
 Weight Rep_context::to_simple_shift
   (InvolutionNbr theta, InvolutionNbr theta_p, RootNbrSet S) const
-{ const InvolutionTable& i_tab = involution_table();
+{
   S &= (i_tab.real_roots(theta) ^i_tab.real_roots(theta_p));
   return root_sum(root_datum(),S);
 }

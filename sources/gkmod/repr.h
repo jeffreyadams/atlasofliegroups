@@ -269,6 +269,7 @@ struct codec
 // This class stores the information necessary to interpret a |StandardRepr|
 class Rep_context
 {
+protected: // so that |Rep_table| can directly use these
   const RootDatum& rd;
   InnerClass& ic;
   const TwistedWeylGroup& twisted_W;
