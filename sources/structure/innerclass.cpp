@@ -1132,7 +1132,7 @@ unsigned int InnerClass::record_integrality(TwoRankFlags integrality)
     int_table.emplace_back(*this,e.int_poscoroots);
 
   return int_nr;
-}
+} // |InnerClass::record_integrality|
 
 repr::locator InnerClass::FA_locator(unsigned int int_nr)
 {

@@ -1515,10 +1515,9 @@ void Rep_table::add_block_FA
 #endif
 
   unsigned int int_nr = ic.record_integrality(integrality);
-  auto loc = ic.FA_locator(int_nr);
   sl_list<common_block> singleton; // we must use this temporary singleton
-  auto& block = // reference to block constructed here
-    *singleton.emplace_back(common_context(*this,loc),srm); // build full block
+  auto& block = // reference to full block constructed here
+    *singleton.emplace_back(common_context(*this,int_nr),srm); // build block
 
   // record current boundary of "old" |place| values, before adding any
   const size_t place_limit = place.size();
@@ -1675,7 +1674,7 @@ std::vector<StandardReprMod> Rep_table::Bruhat_below
 } // |Rep_table::Bruhat_below|
 
 // A structure used in |Rep_table::add_block| and |Rep_table::add_block_below|
-// For each sub_block, record |block| pointer, entry element, |block_modifier|
+// For each sub_block, record |block| pointer, hash number |h|, |block_modifier|
 // DO NOT record an iterator into |block_list| which might get invalidated,
 // access of iterator to |bp| through |place[h]| will be checked and corrected
 struct sub_triple {
@@ -1688,7 +1687,7 @@ void Rep_table::add_block_FA_below
   (const StandardReprMod& srm, BitMap* subset, TwoRankFlags integrality)
 {
   unsigned int int_nr = ic.record_integrality(integrality);
-  common_context ctxt(*this,ic.FA_locator(int_nr));
+  common_context ctxt(*this,int_nr);
   Bruhat_generator gen(ctxt); // object to help generating Bruhat interval
   gen.block_below(srm); // generate Bruhat interval below |srm| into |pool|
 
@@ -1793,7 +1792,8 @@ void Rep_table::swallow_then_append_singleton
 
     block.swallow // incorporate the stored information for |sub_block|
       (std::move(sub_block), sub.bm,embed, &KL_poly_hash,&poly_hash);
-    block_erase(place[sub.h].first); // remove |sub| while correcting iterators
+    // now remove |sub|, and correct iterators in |place| that this invalidates
+    block_erase(place[sub.h].first);
   }
 
 /* Only after the |block_erase| upheavals are past is linking in the new block
@@ -1815,7 +1815,9 @@ void Rep_table::swallow_then_append_singleton
     auto rp = Reduced_param::reduce_at_FA(*this,block.representative(z),int_nr);
     auto h = reduced_hash.find(rp);
     assert(h!=reduced_hash.empty);
-    place[h] = std::make_pair(new_block_it,z);
+    // now set value of slot |place[h]| that was created earlier
+    place[h].first = new_block_it;
+    place[h].second = z;
   }
 } // |Rep_table::swallow_blocks_and_append|
 
@@ -1828,24 +1830,38 @@ void Rep_table::block_erase (bl_it pos)
      replaced by |pos|, which itself remains a valid iterator after erasure.
    */
   assert (not block_list.at_end(pos));
+/*
+  The following code is necessary only because iterators that allow erasure of
+  a singly linked list node do not invalidate themselves, but rather the next
+  iterator. We must therefore manually correct all copies of the invalidated
+  iterator, replacing them by the still valid previous iterator. All this would
+  not be necessary if |block_list| had been a (doubly linked) |std::list|, for
+  whiich |erase| invalidates the iterator used itself, and no other iterators.
+*/
   const auto next_pos = std::next(pos); // this iterator will become invalid
   if (not block_list.at_end(next_pos))
+#if 1 // code used to be disabled, but was rewritten to show that we can do it
   { // then make sure in |place| instances of |next_pos| are replaced by |pos|
-#if 0 // place indices could be found from |block| below, but no longer possible
-    const auto& block = next_pos->first; // its elements would link to |next_pos|
-    for (BlockElt z=0; z<block.size(); ++z)
-    {
-      auto seq = find_reduced_hash(block.representative(z)); // now invalid
-      assert(seq<place.size()); // all elements in |block_list| must have |place|
-      if (place[seq].first==next_pos) // could be false if |block| was swallowed
-	place[seq].first=pos; // replace iterator that is about to be invalidated
-    }
-#else // so we instead just run through all entries in |place| to check
+    const auto& block = *next_pos; // its elements would link to |next_pos|
+    auto srm = block.representative(0);
+    auto integrality = weyl::FA_walls_integral_subset(rd,srm.gamma_lambda());
+    locator loc = ic.FA_locator(ic.record_integrality(integrality));
+    auto h = reduced_hash.find(Reduced_param::reduce(*this,srm,loc));
+    assert(h<place.size()); // all elements in |block_list| must have |place|
+    if (place[h].first==next_pos) // could be false if |block| was swallowed
+      for (BlockElt z=0; z<block.size(); ++z)
+      {
+	srm = block.representative(z);
+	h = reduced_hash.find(Reduced_param::reduce(*this,srm,loc));
+	assert(h<place.size());
+	place[h].first=pos; // replace iterator that is about to be invalidated
+      }
+  }
+#else // mush less efficiently, run over all interators in |place|
     for (auto& entry : place)
       if (entry.first==next_pos)
 	entry.first=pos;
 #endif
-  }
   block_list.erase(pos);
 } // |Rep_table::block_erase|
 
@@ -2774,11 +2790,10 @@ common_context::common_context (const Rep_context& rc, const RatWeight& gamma)
 , sub(rc.root_datum(),simply_int)
 {} // |common_context::common_context|
 
-// constructor for block defined by |loc| that was set by |Reduced_param::reduce|
-common_context::common_context
-  (const Rep_context& rc, const locator& loc)
+// constructor for block at FA integrality stored in inner class at |int_nr|
+common_context::common_context (const Rep_context& rc, unsigned int int_nr)
 : rep_con(rc)
-, simply_int(rc.inner_class().int_item(loc.int_syst_nr).image_simples(loc.w))
+, simply_int(rc.inner_class().int_item(int_nr).image_simples(WeylElt()))
 , sub(rc.root_datum(),simply_int) // construct and store image subsystem
 {} // |common_context::common_context|
 

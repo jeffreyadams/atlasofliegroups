@@ -781,7 +781,7 @@ public:
   common_context (const Rep_context& rc, const RatWeight& gamma);
 
   // special constructor for |add_block| and |add_block_below| only:
-  common_context (const Rep_context& rc, const locator& loc);
+  common_context (const Rep_context& rc, unsigned int int_nr);
 
   // accessors
   const Rep_context& rc() const { return rep_con; }

@@ -246,6 +246,19 @@ WeylWord from_fundamental_alcove (const RootSystem& rs, RootNbrSet& walls)
   return result;
 } // |from_fundamental_alcove|
 
+TwoRankFlags FA_walls_integral_subset
+  (const RootDatum& rd, const RatWeight& gamma)
+{
+  const RootNbrSet FA_walls = rd.fundamental_alcove_walls();
+  TwoRankFlags result; // this will flag the integrality basis among |FA_walls|
+  unsigned int i=0;
+  for (RootNbr alpha : FA_walls)
+    result.set(i++,
+	       rd.coroot(alpha).dot(gamma.numerator())%gamma.denominator()==0);
+
+  return result;
+}
+
 // write integral system for |gamma| as |w|-transform of one of a FA facet
 TwoRankFlags FA_integral_system
   (const RootDatum& rd, RatWeight gamma, WeylWord& ww)
@@ -271,15 +284,8 @@ TwoRankFlags FA_integral_system
     *--it = rd.simpleRootIndex(wall_vec[step.first]);
   assert(it == ww.begin());
 
-  const RootNbrSet FA_walls = rd.fundamental_alcove_walls();
   rd.act_inverse(gamma,ww);
-  TwoRankFlags result; // this will flag the integrality basis among |FA_walls|
-  unsigned int i=0;
-  for (RootNbr alpha : FA_walls)
-    result.set(i++,
-	       rd.coroot(alpha).dot(gamma.numerator())%gamma.denominator()==0);
-
-  return result;
+  return FA_walls_integral_subset(rd,gamma);
 } // |FA_integral_system|
 
 /*

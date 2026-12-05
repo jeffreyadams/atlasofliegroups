@@ -185,10 +185,6 @@ integral_datum_item::integral_datum_item
     simple_coroots.set_row(i,int_sys.simple_coroot(i));
 }
 
-
-SubSystem integral_datum_item::int_system(const WeylElt& w) const
-{ return SubSystem { int_sys.parent_datum(), image_simples(w) }; }
-
 sl_list<RootNbr> integral_datum_item::image_simples(const WeylElt& w) const
 {
   WeylWord ww = ic.Weyl_group().word(w);

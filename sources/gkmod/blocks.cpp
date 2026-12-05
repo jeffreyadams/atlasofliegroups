@@ -1435,7 +1435,7 @@ Permutation induced
 void common_block::swallow
 (common_block&& sub, const repr::block_modifier& bm, const BlockEltList& embed,
    KL_hash_Table* KL_pol_hash, ext_KL_hash_Table* ext_KL_pol_hash)
-// note: our elements are links are not touched, so coordinates irrelevant here
+// note: our elements and links are not touched, so coordinates irrelevant here
 {
 #ifndef NDEBUG
   check_sub_block(sub,embed,bm.simple_pi,*this);
