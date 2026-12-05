@@ -1,0 +1,197 @@
+<ess_max.at
+
+{fell_families(G) (David, 12/04/26): coarsen the strong components of the inheritance graph
+ (ess_graph in ess_max.at) using imaginary central characters.
+
+ If M is a real Levi and pM(s) a family of unitary representations of M with real infinitesimal
+ character in one open face of the FPP of M (so J(pM(s)) is irreducible, of constant K-character),
+ then for sigma in the dual of the split center of M with centralizer exactly M, the family
+ Ind(J(pM(s)) tensor i sigma) is irreducible and unitary for every s. So any two points s1, s2 at
+ which Ind(J(pM(s_i))) is irreducible give unitary parameters q_i = Ind(J(pM(s_i))) of G joined by
+ a path of irreducible unitary representations (going around the reducibility of the induced
+ family at sigma = 0). Their strong components are merged into one family.
+
+ This version: for each unitary q at x, the maximal proper real Levis M at x with q.nu in the span
+ of the restricted roots of M (codimension-one restricted-root flats containing nu); pM =
+ real_restrict(q,M); J(q) = Ind(J(pM)) is checked on full K-characters; the open M-face is
+ identified by herm_center(pM) on M.}
+
+{(1-theta)beta for the positive roots beta of G at x}
+set ff_restricted(KGBElt x) = [vec]:
+    let theta = x.involution in for beta in posroots(x.root_datum) do beta - theta*beta od
+
+{columns vs (possibly none) as a matrix with rank(G) rows}
+set ff_mat(KGBElt x, [vec] vs) = mat:
+    let V = null(x.root_datum.rank, 0) in for v in vs do V := V ## (mat: [v]) od; V
+
+{W-invariant (and theta-invariant) form on X^*: F(u,v) = u*F*v = sum over positive coroots of
+ <u,a^v><v,a^v>}
+set ff_form(RootDatum rd) = mat: let C = poscoroots(rd) in C * ^C
+
+{n primitive, first nonzero entry positive (n and -n give the same hyperplane)}
+set ff_primitive(vec n) = vec:
+    let g = gcd_big(n) then m = if g = 0 then n else n \ g fi
+    then k = first(for a in m do a != 0 od)
+    in if k >= 0 and m[k] < 0 then -m else m fi
+
+{the maximal proper real Levis at x, as functionals m on X^* (m = F*n): the Levi has the restricted
+ roots v with v*m = 0. These are the W(restricted)-conjugates of the fundamental coweights of the
+ restricted root system: found by a reflection orbit of the fundamental normals n_i (F(n_i,a_j) = 0
+ for simple a_j != a_i).}
+set ff_normals(KGBElt x) = [vec]:
+    let rd = x.root_datum, F = ff_form(x.root_datum)
+    then Dh = make_vec_hash()
+    then () = for v in ff_restricted(x) do if v != null(#v) then Dh.match(v); Dh.match(-v) fi od
+    then D = for i:Dh.size() do Dh.index(i) od
+    in if #D = 0 then [] else
+    let wt(vec v) = int: {nonzero for any v != 0 with entries < 50; big ints, not a vec}
+            (let s = 0 in for a@i in v do s +:= a*100^i od; s)
+    then () = assert(all(for v in D do all(for a in v do abs(a) < 50 od) and wt(v) != 0 od), "ff_normals: wt not generic")
+    then pos = for v in D if wt(v) > 0 do v fi od
+    then refl(vec a, vec v) = vec: let c = 2*(v*F*a), d = a*F*a in if c % d != 0 then null(0) else v - (c\d)*a fi
+    then is_root_system = all(for a in pos do all(for v in pos do let u = refl(a,v) in #u > 0 and Dh.lookup(u) >= 0 od) od)
+    in if is_root_system
+       then let simple = for v in pos
+                         if not any(for a in pos do let b = v - a in wt(b) > 0 and Dh.lookup(b) >= 0 od) do v fi od
+            then A = (mat: simple) then Gram = ^A * F * A then (Ginv,) = invert(Gram)
+            then seen = make_vec_hash()
+            then queue = [vec]: for i:#simple do ff_primitive(A * Ginv[i]) od
+            then () = for n in queue do seen.match(n) od
+            then k = 0
+            in while k < #queue
+               do let n = queue[k] in k +:= 1;
+                  for a in simple
+                  do let n2 = ff_primitive((a*F*a)*n - (2*(n*F*a))*a)
+                     in if seen.lookup(n2) < 0 then seen.match(n2); queue #:= n2 fi
+                  od
+               od;
+               for n in queue do F*n od
+       else {not a root system (a not maximally split): hyperplanes spanned by dimA-1 independent
+             restricted vectors; the functional m is the kernel of the transpose of those vectors
+             inside the -1 eigenspace}
+            let dimA = rank(1 - x.involution)
+            then seen = make_vec_hash()
+            then out = [vec]: []
+            in for S in choices_from(for i:#pos do i od, dimA - 1)
+               do let V = ff_mat(x, for j in S do pos[j] od)
+                  in if rank(V) = dimA - 1
+                     then {m vanishes on V, and on the +1 eigenspace of theta}
+                          let K = kernel(^(V ## (1 + x.involution)))
+                          in if n_columns(K) = 1
+                             then let m = ff_primitive(K[0])
+                                  in if seen.lookup(m) < 0 then seen.match(m); out #:= m fi
+                             fi
+                  fi
+               od;
+               out
+       fi
+    fi
+
+set ff_norm_store = [[vec]]: []
+set ff_norm_done = [bool]: []
+set ff_normals_cached(KGBElt x) = [vec]:
+    let i = #x
+    in if #ff_norm_done <= i
+       then ff_norm_store := for :KGB_size(x.real_form) do [vec]: [] od;
+            ff_norm_done := for :KGB_size(x.real_form) do false od
+       fi;
+       if not ff_norm_done[i] then ff_norm_store[i] := ff_normals(x); ff_norm_done[i] := true fi;
+       ff_norm_store[i]
+
+{the positive-root index sets of the maximal proper real Levis at x containing nu}
+set ff_flats_nu(KGBElt x, ratvec nu) = [[int]]:
+    let R = ff_restricted(x), nn = numer(nu)
+    in for m in ff_normals_cached(x)
+       do if nn*m != 0 then [] else [for v@j in R if v*m = 0 do j fi od] fi
+       od.##
+
+{whether nu (in the -1 eigenspace at x) lies in the span of the restricted roots of the Levi js}
+set ff_nu_in(KGBElt x, [int] js, ratvec nu) = bool:
+    let R = ff_restricted(x) then V = ff_mat(x, for j in js do R[j] od)
+    in rank(V ## (mat: [numer(nu)])) = rank(V)
+
+{union-find}
+set ff_find([int] parent, int a) = int: while parent[a] != a do a := parent[a] od; a
+
+set fell_families(RealForm G) = void:
+    let start = elapsed_ms()
+    then U = [Param]: for p in big_unitary_hash.uhash(G).list() do herm_center(p) od
+    then Uh = make_Param_hash()
+    then () = for p in U do Uh.match(p) od
+    then n = Uh.size()
+    then dims = for p in U do ess_dim(G,p) od
+    then edges = [[int]]: for :n do [int]: [] od
+    then () = for p@i in U
+              do if dims[i] > 0
+                 then let a = Uh.lookup(p)
+                      in for (qs,irr) in ess_facet_wiggles(G,p)
+                         do for q in qs
+                            do let b = Uh.lookup(q)
+                               in if b >= 0 then edges[a] #:= b; if irr then edges[b] #:= a fi fi
+                            od
+                         od
+                 fi
+              od
+    then (classes,) = strong_components(edges)
+    then nc = #classes
+    then class_of = for :n do -1 od
+    then () = for C@c in classes do for a in C do class_of[a] := c od od
+    then entered = for :nc do false od
+    then () = for L@a in edges do for b in L do if class_of[a] != class_of[b] then entered[class_of[b]] := true fi od od
+    {induced realizations}
+    then keyh = make_Param_hash() {herm_center(pM), one entry per open M-face}
+    then key_classes = [[int]]: []
+    then nreal = 0, nirr = 0
+    then () = for q@i in U
+              do let x = q.x
+                 in for js in ff_flats_nu(x, q.nu)
+                    do if ff_nu_in(x, js, q.nu)
+                       then let (M,) = real_Levi_of_posroots(x, js)
+                            then PM = finalize(real_restrict(q,M))
+                            then ps = monomials(PM)
+                            in nreal +:= 1;
+                               if #ps = 1 and PM = 1*ps[0]
+                                  and K_type_pol(character_formula(q))
+                                      = induce_K_char(character_formula(ps[0]), G)
+                               then nirr +:= 1;
+                                    let k0 = keyh.size() then k = keyh.match(herm_center(ps[0]))
+                                    in if k = k0 then key_classes #:= [class_of[Uh.lookup(q)]]
+                                       else key_classes[k] #:= class_of[Uh.lookup(q)]
+                                       fi
+                               fi
+                       fi
+                    od
+              od
+    then parent = for c:nc do c od
+    then nmerge = 0
+    then () = for L in key_classes
+              do let r0 = ff_find(parent, L[0])
+                 in for c in L do let r = ff_find(parent,c) in if r != r0 then parent[r] := r0; nmerge +:= 1 fi od
+              od
+    then fam = for c:nc do ff_find(parent,c) od
+    then nfam = #(fam.sort_u)
+    {a family is a top if no edge enters it from another family}
+    then fentered = for :nc do false od
+    then () = for L@a in edges do for b in L do
+                 if fam[class_of[a]] != fam[class_of[b]] then fentered[fam[class_of[b]]] := true fi od od
+    then ftops = for c:nc if fam[c] = c and not fentered[c] do c fi od
+    then tops = for c:nc if not entered[c] do c fi od
+    then maxdim(int c) = int: max(for a in classes[c] do dims[a] od)
+    then D = rank(G.distinguished_involution+1)
+    in prints(new_line,"fell_families(",G,"): ",n," FPP-unitary parameters");
+       prints("  strong components ",nc,", tops ",#tops,
+              " (by largest face dimension ",for d:D+1 do count(for c in tops do maxdim(c) = d od) od,")");
+       prints("  induced realizations checked ",nreal,", irreducible ",nirr,", open M-faces ",keyh.size(),
+              ", merges ",nmerge);
+       prints("  families ",nfam,", top families ",#ftops,
+              " (by largest face dimension ",
+              for d:D+1 do count(for f in ftops do max(for c:nc if fam[c] = f do maxdim(c) fi od) = d od) od,")");
+       prints("  tops merged into families with other tops:");
+       for f in ftops
+       do let cs = for c in tops if fam[c] = f do c fi od
+          in if #cs > 1
+             then prints("   family of ",#cs," tops, largest face dimensions ",for c in cs do maxdim(c) od);
+                  for c in cs do prints("      ",Uh.index(classes[c][0])) od
+             fi
+       od;
+       prints("  total ",print_time_string(elapsed_ms()-start))

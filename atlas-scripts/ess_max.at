@@ -1,0 +1,218 @@
+<FPP_globalDirac.at
+<writeFiles.at {for write_real_form}
+
+{ess_max(G): the "essential" FPP-unitary parameters of G.
+
+ Start from the FPP-unitary dual of G in big_unitary_hash.uhash(G) (from an FPP run, or a
+ results file such as E7s_results.at). The face dimension of p is that of the FPP face of its
+ infinitesimal character: D - rank((delta+1)*(simple integral roots)), D = rank(delta+1).
+ Going down from dimension D: a unitary p of dimension d not yet reached is essential; its
+ character formula is wiggled to every theta-stable proper boundary face of its local face,
+ and every constituent of the composition series there (at whatever (x',lambda')) is reached.
+ Unitarity at the essential parameters determines the whole FPP-unitary dual.
+ Parameters are compared after herm_center (uhash keeps alcove centers, wiggles land at
+ barycenters). Method of by_dimC.at; one wiggle from each essential p suffices.
+
+ usage:
+   set E = ess_max(F4_s)                  {prints the report; E[d] = essential of dimension d}
+   > F4_ess.at write_ess(F4_s, E, "F4_ess")
+ F4_ess.at then defines the real form F4_ess_G and F4_ess = [[Param]], indexed by dimension.}
+
+set ess_dim(RealForm G, Param p) = int:
+    let delta = G.distinguished_involution
+    in rank(delta+1) - rank((delta+1)*(p.integrality_datum).simple_roots)
+
+{p in its local face at (p.x,p.lambda): for each theta-stable proper boundary face, (its dimension,
+ the herm_centers of the composition factors of the wiggle of character_formula(p) there).
+ Also the ms spent in character_formula and in composition_series.}
+set ess_wiggles(RealForm G, Param p) = ([(int,[Param])], int, int):
+    let delta = G.distinguished_involution, theta = p.x.involution, lambda = p.lambda
+    then gamma = p.infinitesimal_character
+    then lamthlam = ratvec_as_vec((1+theta)*lambda)
+    then Aff_theta(ratvec v) = -theta*v + lamthlam
+    then FV = for v in face_verts(G,gamma) do (v+delta*v)/2 od
+    then Lvd = Lvd(p.x,lambda)
+    then nums = [int]: for v in FV do Lvd.lookup((v+Aff_theta(v))/2) od.sort_u
+    then () = assert(gamma = face_bary(Lvd,nums), "ess_wiggles: bad Lvd")
+    then t0 = elapsed_ms()
+    then CF = character_formula(p)
+    then t1 = elapsed_ms()
+    then ans = [(int,[Param])]:
+         for sub in power_set(nums)[1:2^#nums - 1]
+         do let g = face_bary(Lvd,sub)
+            in if Aff_theta(g) = g
+               then [(#sub-1, for q in monomials(composition_series(wiggle(CF,g))) do herm_center(q) od)]
+               else []
+               fi
+         od.##
+    in (ans, t1-t0, elapsed_ms()-t1)
+
+set ess_max(RealForm G) = [[Param]]:
+    let start = elapsed_ms(), D = rank(G.distinguished_involution+1)
+    then U = [Param]: for p in big_unitary_hash.uhash(G).list() do herm_center(p) od
+    then Uh = make_Param_hash()
+    then () = for p in U do Uh.match(p) od
+    then dims = for p in U do ess_dim(G,p) od
+    then reached = for :Uh.size() do false od, ess = for :Uh.size() do false od
+    then not_unitary = 0, bad_dim = 0
+    then cf_ms = for :D+1 do 0 od, cs_ms = for :D+1 do 0 od, nwig = for :D+1 do 0 od
+    then () = prints("ess_max(",G,"): ",#U," FPP-unitary parameters, by face dimension ",
+                     for d:D+1 do count(for e in dims do e = d od) od)
+    then () = for d:D+1
+              ~do let todo = for p@i in U if dims[i] = d and not reached[Uh.lookup(p)] do p fi od
+                  then freq = max(#todo\10,1), t = elapsed_ms()
+                  in prints("dimension ",d,": ",#todo," essential");
+                     for p@k in todo
+                     do ess[Uh.lookup(p)] := true;
+                        if d > 0
+                        then if k%freq = 0 and #todo >= 100
+                             then prints("   wiggling ",k," of ",#todo,", ",print_time_string(elapsed_ms()-t)) fi;
+                             let (W,a,b) = ess_wiggles(G,p)
+                             in cf_ms[d] +:= a; cs_ms[d] +:= b; nwig[d] +:= 1;
+                                for (e,qs) in W
+                                do for q in qs
+                                   do let j = Uh.lookup(q)
+                                      in if j < 0 then not_unitary +:= 1 else reached[j] := true fi;
+                                         if ess_dim(G,q) != e then bad_dim +:= 1 fi
+                                   od
+                                od
+                        fi
+                     od
+              od
+    then E = [[Param]]: for d:D+1 do for p@i in U if dims[i] = d and ess[Uh.lookup(p)] do p fi od od
+    then xs = (##for L in E do for p in L do p.x.number od od).sort_u
+    in prints(new_line,"ess_max(",G,"): ",sum(for L in E do #L od)," essential of ",#U,
+              " FPP-unitary parameters, on ",#xs," KGB elements");
+       prints("  face dimension:    ",for d:D+1 do d od);
+       prints("  FPP-unitary:       ",for d:D+1 do count(for e in dims do e = d od) od);
+       prints("  essential:         ",for L in E do #L od);
+       prints("  wiggled (source):  ",nwig);
+       prints("  character_formula ms by source dimension: ",cf_ms);
+       prints("  composition_series ms by source dimension: ",cs_ms);
+       prints("  checks: wiggle constituents not FPP-unitary ",not_unitary,
+              ", constituents whose face dimension differs from the target face ",bad_dim);
+       prints("  total ",print_time_string(elapsed_ms()-start));
+       E
+
+{write E = ess_max(G) as a loadable file defining the real form name_G and name = [[Param]]}
+set write_ess(RealForm G, [[Param]] E, string name) = void:
+    prints("<basic.at {for parameter}");
+    write_real_form(G, name + "_G");
+    prints("{",name,"[d]: the essential FPP-unitary parameters of ",G," whose FPP face has dimension d (ess_max.at)}");
+    prints("set ",name," = [[Param]]: [");
+    for L@d in E
+    do prints(if d = 0 then " " else "," fi,"[Param]: [");
+       for p@k in L
+       do prints(if k = 0 then "  " else " ," fi,"parameter(KGB(",name,"_G,",p.x.number,"),",p.lambda,",",p.nu,")")
+       od;
+       prints("  ]")
+    od;
+    prints("]")
+
+{ess_graph(G) (David, 12/04/26): the inheritance graph on the FPP-unitary parameters of G (in
+ big_unitary_hash.uhash(G)). For each p of face dimension d > 0 and each facet (local boundary
+ face of dimension d-1) of its local face: an edge from p to every composition factor of the wiggle
+ of character_formula(p) there (unitarity of p implies theirs); if the wiggle is a single
+ irreducible q (so q has the K-character of p), also an edge from q to p. Facets suffice: wiggling
+ is transitive. A strong component is a set of parameters with one K-character, all unitary or
+ none. A top is a strong component with no edge into it from outside; proving unitarity for one
+ parameter in each top proves it for all. Every top contains an essential parameter (ess_max).
+
+ usage:
+   set (tops,E) = ess_graph(F4_s)       {prints the report; tops[k] = members of the k-th top,
+                                          largest face dimension first; E = ess_max(F4_s)}
+   > F4_tops.at write_tops(F4_s, tops, "F4_tops")}
+
+{the facets of the local face of p, with the herm_centers of the composition factors of the wiggle
+ of character_formula(p) to each; and whether that wiggle is a single irreducible}
+set ess_facet_wiggles(RealForm G, Param p) = [([Param],bool)]:
+    let delta = G.distinguished_involution, theta = p.x.involution, lambda = p.lambda
+    then gamma = p.infinitesimal_character
+    then lamthlam = ratvec_as_vec((1+theta)*lambda)
+    then Aff_theta(ratvec v) = -theta*v + lamthlam
+    then FV = for v in face_verts(G,gamma) do (v+delta*v)/2 od
+    then Lvd = Lvd(p.x,lambda)
+    then nums = [int]: for v in FV do Lvd.lookup((v+Aff_theta(v))/2) od.sort_u
+    then () = assert(gamma = face_bary(Lvd,nums), "ess_facet_wiggles: bad Lvd")
+    then CF = character_formula(p)
+    in for i:#nums
+       do let g = face_bary(Lvd, nums[:i]##nums[i+1:])
+          then () = assert(Aff_theta(g) = g, "ess_facet_wiggles: facet not theta-stable")
+          then P = composition_series(wiggle(CF,g))
+          then qs = monomials(P)
+          in (for q in qs do herm_center(q) od, #qs = 1 and P = 1*qs[0])
+       od
+
+set ess_graph(RealForm G) = ([[Param]],[[Param]]):
+    let start = elapsed_ms(), D = rank(G.distinguished_involution+1)
+    then E = ess_max(G)
+    then U = [Param]: for p in big_unitary_hash.uhash(G).list() do herm_center(p) od
+    then Uh = make_Param_hash()
+    then () = for p in U do Uh.match(p) od
+    then n = Uh.size()
+    then dims = for p in U do ess_dim(G,p) od
+    then edges = [[int]]: for :n do [int]: [] od
+    then nedges = 0, nirr = 0, missing = 0
+    then freq = max(n\10,1), t = elapsed_ms()
+    then () = for p@i in U
+              do if i%freq = 0 and n >= 1000 then prints("   graph: ",i," of ",n,", ",print_time_string(elapsed_ms()-t)) fi;
+                 if dims[i] > 0
+                 then let a = Uh.lookup(p)
+                      in for (qs,irr) in ess_facet_wiggles(G,p)
+                         do for q in qs
+                            do let b = Uh.lookup(q)
+                               in if b < 0 then missing +:= 1
+                                  else edges[a] #:= b; nedges +:= 1;
+                                       if irr then edges[b] #:= a; nedges +:= 1; nirr +:= 1 fi
+                                  fi
+                            od
+                         od
+                 fi
+              od
+    then (classes,) = strong_components(edges)
+    then class_of = for :n do -1 od
+    then () = for C@c in classes do for a in C do class_of[a] := c od od
+    then entered = for :#classes do false od
+    then () = for L@a in edges do for b in L do if class_of[a] != class_of[b] then entered[class_of[b]] := true fi od od
+    then top_nums = for b@c in entered if not b do c fi od
+    then essh = make_Param_hash()
+    then () = for L in E do for p in L do essh.match(p) od od
+    then is_ess(Param p) = bool: essh.lookup(p) >= 0
+    then tops = [[Param]]:
+         for c in top_nums
+         do let ps = for a in classes[c] do Uh.index(a) od
+            then ds = for p in ps do ess_dim(G,p) od
+            in for d:D+1 ~do for p@k in ps if ds[k] = d do p fi od od.##
+         od
+    then topdim = for T in tops do ess_dim(G,T[0]) od
+    then ess_in_tops = sum(for T in tops do count(for p in T do is_ess(p) od) od)
+    then no_ess = count(for T in tops do none(for p in T do is_ess(p) od) od)
+    in prints(new_line,"ess_graph(",G,"): ",n," FPP-unitary parameters, ",nedges," edges (",
+              nirr," irreducible deformations, each giving an edge both ways)");
+       prints("  strong components (one K-character each): ",#classes,
+              "; largest has ",max(for C in classes do #C od)," parameters");
+       prints("  tops: ",#tops," (essential parameters: ",sum(for L in E do #L od),")");
+       prints("  tops by largest face dimension in the top: ",for d:D+1 do count(for e in topdim do e = d od) od);
+       prints("  top sizes (parameters): min ",min(for T in tops do #T od),", max ",max(for T in tops do #T od),
+              ", total ",sum(for T in tops do #T od));
+       prints("  essential parameters lying in tops: ",ess_in_tops,"; tops with no essential parameter: ",no_ess);
+       prints("  checks: wiggle constituents not FPP-unitary ",missing);
+       prints("  total ",print_time_string(elapsed_ms()-start));
+       (tops,E)
+
+{write the tops as a loadable file defining the real form name_G and name = [[Param]]: name[k] lists
+ the members of the k-th top, largest face dimension first}
+set write_tops(RealForm G, [[Param]] tops, string name) = void:
+    prints("<basic.at {for parameter}");
+    write_real_form(G, name + "_G");
+    prints("{",name,"[k]: the k-th top of the inheritance graph of the FPP-unitary dual of ",G,
+           ", largest face dimension first (ess_graph in ess_max.at)}");
+    prints("set ",name," = [[Param]]: [");
+    for L@k in tops
+    do prints(if k = 0 then " " else "," fi,"[Param]: [");
+       for p@j in L
+       do prints(if j = 0 then "  " else " ," fi,"parameter(KGB(",name,"_G,",p.x.number,"),",p.lambda,",",p.nu,")")
+       od;
+       prints("  ]")
+    od;
+    prints("]")
