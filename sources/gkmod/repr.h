@@ -607,7 +607,7 @@ struct block_modifier
   block_modifier (const common_block& b); // construct trivial modifier
 };
 
-struct sub_triple; // implementation specific, needed in auxiliary method type
+struct sub_pair; // implementation specific, needed in auxiliary method types
 
 
 
@@ -767,9 +767,9 @@ class Rep_table : public Rep_context
   void add_block_FA (const StandardReprMod& srm, TwoRankFlags integrality);
   void append_block_containing // maybe appends an item to |sub_blocks|
     (const StandardReprMod& elt, unsigned int int_nr,
-     sl_list<sub_triple>& sub_blocks) const;
+     sl_list<sub_pair>& sub_blocks) const;
   void swallow_then_append_singleton // import and erase |subs|, then add |tail|
-    (const sl_list<sub_triple>& subs, unsigned int int_nr,
+    (const sl_list<sub_pair>& subs, unsigned int int_nr,
      sl_list<blocks::common_block>&& tail);
 }; // |Rep_table|
 

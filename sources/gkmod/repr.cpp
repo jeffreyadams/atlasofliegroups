@@ -1,7 +1,7 @@
 /*
   This is repr.cpp
 
-  Copyright (C) 2009-2022 Marc van Leeuwen
+  Copyright (C) 2009-2026 Marc van Leeuwen
   part of the Atlas of Lie Groups and Representations
 
   For license information see the LICENSE file
@@ -1503,7 +1503,7 @@ Rep_table::Rep_table(RealReductiveGroup &G)
 {}
 Rep_table::~Rep_table() = default;
 
-void Rep_table::add_block_FA
+void Rep_table::add_block_FA // this creates a full block
   (const StandardReprMod& srm, TwoRankFlags integrality)
 { // |integrality| is just provided as aid, but it can be deduced from |srm|:
 #ifndef NDEBUG
@@ -1528,7 +1528,7 @@ void Rep_table::add_block_FA
   auto& block = // reference to full block constructed here
     *singleton.emplace_back(common_context(*this,int_nr),srm); // build block
 
-  sl_list<sub_triple> sub_blocks;
+  sl_list<sub_pair> sub_blocks;
   for (BlockElt z=0; z<block.size(); ++z)
     // call a method defined below,
     append_block_containing(block.representative(z),int_nr, sub_blocks);
@@ -1679,14 +1679,24 @@ std::vector<StandardReprMod> Rep_table::Bruhat_below
   return std::move(gen).listing();
 } // |Rep_table::Bruhat_below|
 
-// A structure used in |Rep_table::add_block| and |Rep_table::add_block_below|
-// For each sub_block, record |block| pointer, hash number |h|, |block_modifier|
-// DO NOT record an iterator into |block_list| which might get invalidated,
-// access of iterator to |bp| through |place[h]| will be checked and corrected
-struct sub_triple {
-  common_block* bp; unsigned long h; RatWeight shift;
-  sub_triple(common_block* bp, unsigned long hash, RatWeight&& shift)
-    : bp(bp),h(hash),shift(std::move(shift)) {}
+/*
+  A structure used in |Rep_table::add_block| and |Rep_table::add_block_below|
+  For each sub-block, record a slot in |place| pointing to it, and a |shift| to
+  be applied to |gamlam| values when swallowing it. Although the slot is used
+  only for its |first| component, DO NOT store that iterator directly, as it
+  might get invalidated during block erasure, whereas the iterator inside the
+  |place| entry will be corrected in that scenario. Therefore access through
+  |addr| is safe, and give a valid iterator as |addr->first| when needed. On the
+  other hand storing pointers into the vector |place| risks creating dangling
+  pointers, but we postpone extending |place| until we are done with sub-blocks.
+*/
+struct sub_pair {
+  // type of iterators stored as first component in |Rep_table::place| entries:
+  using block_iter = sl_list<blocks::common_block>::iterator;
+  const std::pair<block_iter, BlockElt>* addr; // address of a |place| slot
+  RatWeight shift; // a translation to be applied to stored |gamlam| values
+  sub_pair(const std::pair<block_iter, BlockElt>& slot, RatWeight&& shift)
+    : addr(&slot),shift(std::move(shift)) {}
 };
 
 void Rep_table::add_block_FA_below
@@ -1698,25 +1708,27 @@ void Rep_table::add_block_FA_below
   gen.block_below(srm); // generate Bruhat interval below |srm| into |pool|
 
   // traverse elements in new interval and collect known blocks containing any
-  sl_list<sub_triple> sub_blocks;
+  sl_list<sub_pair> sub_blocks;
   for (const StandardReprMod& elt : gen.listing()) // interval just generated
     append_block_containing(elt,int_nr, sub_blocks); // defined below
 
   // adopt elements from all |sub_blocks|, and extend |pool| if necessary
   const size_t limit = gen.listing().size(); // the generated Bruhat interval
   for (const auto& sub : sub_blocks)
-    for (BlockElt z=0; z<sub.bp->size(); ++z)
+  {
+    const common_block& sub_block = *sub.addr->first;
+    for (BlockElt z=0; z<sub_block.size(); ++z)
     {
-      StandardReprMod rep = sub.bp->representative(z);
+      StandardReprMod rep = sub_block.representative(z);
       shift(sub.shift,rep);
       gen.match(rep); // if new, add it to |pool|, beyond the |limit| marker
     }
-
+  }
   sl_list<common_block> temp; // must use temporary singleton
   auto& block = // reference to the |common_block| constructed here
     *temp.emplace_back(ctxt,gen.listing()); // construct partial block
 
-  // transfer Bruhat information present in |gen| into |bloak|
+  // transfer Bruhat information present in |gen| into |block|
   *subset=BitMap(block.size()); // this bitmap will be exported via |subset|
   sl_list<std::pair<BlockElt,BlockEltList> > partial_Hasse_diagram;
   for (unsigned int i=0; i<limit; ++i)
@@ -1749,7 +1761,7 @@ void Rep_table::add_block_FA_below
 */
 void Rep_table::append_block_containing
   (const StandardReprMod& elt, unsigned int int_nr,
-   sl_list<sub_triple>& sub_blocks) const
+   sl_list<sub_pair>& sub_blocks) const
 {
   auto h = reduced_hash.find(Reduced_param::reduce_at_FA(*this,elt,int_nr));
   if (h!=reduced_hash.empty) // then a similar parameter was already known
@@ -1757,19 +1769,19 @@ void Rep_table::append_block_containing
     const auto& slot = place[h]; // this slot will identify the sub-block
     auto it = slot.first; // iterator in |block_list| acessing it
     const common_block& sub = *it;
-    auto hit = [it] (const sub_triple& p)->bool { return p.bp==&*it; };
+    auto hit = [it] (const sub_pair& p)->bool { return p.addr->first==it; };
     if (std::none_of(sub_blocks.begin(),sub_blocks.end(),hit))
     { // now we must actually add a block to |sub_blocks|
       const auto& srm = sub.representative(place[h].second);
-      sub_blocks.emplace_back(&*it,h,int_orth_shift(srm,elt,int_nr));
+      sub_blocks.emplace_back(slot,int_orth_shift(srm,elt,int_nr));
     }
   }
 } // |Rep_table::append_block_containing|
 
-// after incorporating data from |subs|, append the |tail| singleton to
+// incorporate data from |subs|, then append the |tail| singleton to
 // |this->block_list|, and extend |place| table for any new block elements
 void Rep_table::swallow_then_append_singleton
-  (const sl_list<sub_triple>& subs, unsigned int int_nr,
+  (const sl_list<sub_pair>& subs, unsigned int int_nr,
    sl_list<common_block>&& tail)
 {
   assert(tail.size()==1);
@@ -1778,7 +1790,8 @@ void Rep_table::swallow_then_append_singleton
   // swallow |subs|, and remove them from |block_list| array using |block_erase|
   for (const auto& sub : subs) // swallow sub-blocks
   {
-    auto& sub_block = *sub.bp;
+    auto it = sub.addr->first; // iterator into |block_list|
+    auto& sub_block = *it;
     BlockEltList embed; embed.reserve(sub_block.size()); // translation array
     for (BlockElt z=0; z<sub_block.size(); ++z)
     {
@@ -1792,8 +1805,7 @@ void Rep_table::swallow_then_append_singleton
     block.swallow // incorporate into |block| stored information for |sub_block|
       (std::move(sub_block), sub.shift,embed, &KL_poly_hash,&poly_hash);
 
-    // remove |sub|, correcting invalidated iterators in |place|
-    block_erase(place[sub.h].first);
+    block_erase(it); // remove |sub|, correcting invalidated iterators in |place|
   } // |for(sub:subs)|
 
 /*
