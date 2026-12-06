@@ -14,7 +14,8 @@
  This version: for each unitary q at x, the maximal proper real Levis M at x with q.nu in the span
  of the restricted roots of M (codimension-one restricted-root flats containing nu); pM =
  real_restrict(q,M); J(q) = Ind(J(pM)) is checked on full K-characters; the open M-face is
- identified by herm_center(pM) on M.}
+ identified by herm_center(pM) on M. pM must be hermitian: Ind(J(pM)) = J(q) hermitian does not
+ by itself make pM hermitian.}
 
 {(1-theta)beta for the positive roots beta of G at x}
 set ff_restricted(KGBElt x) = [vec]:
@@ -113,6 +114,13 @@ set ff_nu_in(KGBElt x, [int] js, ratvec nu) = bool:
 {union-find}
 set ff_find([int] parent, int a) = int: while parent[a] != a do a := parent[a] od; a
 
+{results of the last fell_families call, for fell_certify}
+set ff_U = [Param]: []          {the FPP-unitary parameters, herm_center'ed}
+set ff_dims = [int]: []         {face dimension of each}
+set ff_classes = [[int]]: []    {strong components (indices into ff_U)}
+set ff_fam = [int]: []          {family (a component index) of each component}
+set ff_ftops = [int]: []        {the families that are tops}
+
 set fell_families(RealForm G) = void:
     let start = elapsed_ms()
     then U = [Param]: for p in big_unitary_hash.uhash(G).list() do herm_center(p) od
@@ -150,7 +158,7 @@ set fell_families(RealForm G) = void:
                             then PM = finalize(real_restrict(q,M))
                             then ps = monomials(PM)
                             in nreal +:= 1;
-                               if #ps = 1 and PM = 1*ps[0]
+                               if #ps = 1 and PM = 1*ps[0] and is_hermitian(ps[0])
                                   and K_type_pol(character_formula(q))
                                       = induce_K_char(character_formula(ps[0]), G)
                                then nirr +:= 1;
@@ -178,7 +186,8 @@ set fell_families(RealForm G) = void:
     then tops = for c:nc if not entered[c] do c fi od
     then maxdim(int c) = int: max(for a in classes[c] do dims[a] od)
     then D = rank(G.distinguished_involution+1)
-    in prints(new_line,"fell_families(",G,"): ",n," FPP-unitary parameters");
+    in ff_U := U; ff_dims := dims; ff_classes := classes; ff_fam := fam; ff_ftops := ftops;
+       prints(new_line,"fell_families(",G,"): ",n," FPP-unitary parameters");
        prints("  strong components ",nc,", tops ",#tops,
               " (by largest face dimension ",for d:D+1 do count(for c in tops do maxdim(c) = d od) od,")");
        prints("  induced realizations checked ",nreal,", irreducible ",nirr,", open M-faces ",keyh.size(),
@@ -193,5 +202,113 @@ set fell_families(RealForm G) = void:
              then prints("   family of ",#cs," tops, largest face dimensions ",for c in cs do maxdim(c) od);
                   for c in cs do prints("      ",Uh.index(classes[c][0])) od
              fi
+       od;
+       prints("  total ",print_time_string(elapsed_ms()-start))
+
+{fell_certify(G) (David, 12/05/26), after fell_families(G): a certificate of unitarity for one
+ member of each top family that does not use the unitarity of Arthur's unipotent representations
+ (run with unip_flag := false from the start, and no preLevi preloads). Unitarity passes down every
+ edge of the inheritance graph, both ways along irreducible deformations, and both ways along the
+ Fell merges, so one certified member per top family certifies every parameter. Certificates for
+ a member q (final, hermitian):
+   tempered:  nu = 0;
+   real:      q is a constituent of Ind(J(pM)), pM = finalize(real_restrict(q,M)) a single term,
+              for a maximal real Levi M with nu in its root span, every derived factor of pM
+              unitary;
+   good:      q = R_q(pL) weakly good (Qmin or a maximal theta-stable Q), every derived factor of
+              pL unitary;
+   fair:      q = R_q(pL) weakly fair, every derived factor of pL weakly unipotent and unitary.
+ and, separately (these DO assume unitarity),
+   Arthur:    q has the herm_center of one of Arthur's unipotent representations of G
+              (one-dimensional characters included);
+   LMB:       likewise for the extra unipotent representations (is_Losev_MasonBrown_unipotent).
+ Factor unitarity is is_unitary_hash_big_SIMPLE (lookups, else a signature on the factor).}
+set fc_factor_hash = make_Param_hash()
+set fc_factor_vals = [bool]: []
+set fc_factor_ms = int: 0
+set fc_factor_unitary(Param d) = bool:
+    let i = fc_factor_hash.lookup(d)
+    in if i >= 0 then fc_factor_vals[i] else
+       let t = elapsed_ms() then u = is_compact(d.real_form) or is_unitary_hash_big_SIMPLE(d)
+       in fc_factor_hash.match(d); fc_factor_vals #:= u; fc_factor_ms +:= elapsed_ms()-t; u
+       fi
+set fc_all_unitary([Param] ds) = bool: all(for d in ds do @bool: fc_factor_unitary(d) od)
+
+{1 tempered, 2 real, 3 weakly good, 4 weakly fair + WU, 5 Arthur unipotent, 6 Losev-Mason-Brown
+ unipotent (the herm_center of q is that of one: same open face, so same unitarity); 0 none}
+set fc_arthur = make_Param_hash()
+set fc_lmb = make_Param_hash()
+set fc_real(Param q) = bool:
+    let x = q.x, found = false
+    in for js in ff_flats_nu(x, q.nu)
+       do if not found and ff_nu_in(x, js, q.nu)
+          then let (M,) = real_Levi_of_posroots(x, js)
+               then PM = finalize(real_restrict(q,M))
+               then ps = monomials(PM)
+               in if #ps = 1 and PM = 1*ps[0] and is_hermitian(ps[0])
+                     and fc_all_unitary(derived_factor_params0(ps[0]))
+                  then found := true
+                  fi
+          fi
+       od; found
+set fc_theta(Param q) = int:
+    let G = q.real_form, (Q0,pL0) = theta_stable_quasi_data(q)
+    then qps = [(KGPElt,Param)]: if #(Q0.S) >= G.semisimple_rank then [] else (Q0,pL0) # max_Qps(q) fi
+    then ans = 0
+    in for (Q,pL) in qps
+       do if ans = 0 and #(Q.S) < G.semisimple_rank and is_hermitian(pL)
+          then let (,wg,wf) = max_goodness(q,[(Q,pL)])[0]
+                   then ds = derived_factor_params0(pL)
+               in if wg and fc_all_unitary(ds) then ans := 3
+                  elif wf and all(for d in ds do @bool: is_weakly_unipotent(d) od) and fc_all_unitary(ds)
+                  then ans := 4
+                  fi
+          fi
+       od; ans
+set fc_certificate(Param q) = int:
+    if q.nu = null(#q.nu) then 1
+    elif fc_real(q) then 2
+    else fc_theta(q)
+    fi
+set fc_unipotent(Param q) = int:
+    if fc_arthur.lookup(herm_center(q)) >= 0 then 5
+    elif fc_lmb.lookup(herm_center(q)) >= 0 then 6
+    else 0
+    fi
+
+set fell_certify(RealForm G) = void:
+    let start = elapsed_ms()
+    then nc = #ff_classes
+    then D = rank(G.distinguished_involution+1)
+    then maxdim(int f) = int: max(for c:nc if ff_fam[c] = f do max(for a in ff_classes[c] do ff_dims[a] od) fi od)
+    then kinds = [int]: [0,0,0,0,0,0,0]
+    then () = fc_arthur := make_Param_hash(); fc_lmb := make_Param_hash()
+    then () = for p in Arthur_unipotent_representations(G) do fc_arthur.match(herm_center(p)) od
+    then () = for p in non_Arthur_unipotent_representations(G) do fc_lmb.match(herm_center(p)) od
+    then tried = 0
+    then uncert = [int]: []
+    then () = for f@k in ff_ftops
+              do let members = (for c:nc if ff_fam[c] = f do ff_classes[c] fi od).##
+                 then cert = 0
+                 in for a in members do if cert = 0 then tried +:= 1; cert := fc_certificate(ff_U[a]) fi od;
+                    {only if no member has a certificate independent of Arthur: Arthur, then LMB}
+                    for a in members do if cert = 0 then cert := fc_unipotent(ff_U[a]) fi od;
+                    if cert = 6 then for a in members do if cert = 6 and fc_unipotent(ff_U[a]) = 5 then cert := 5 fi od fi;
+                    kinds[cert] +:= 1;
+                    if cert = 0 then uncert #:= f fi;
+                    if k % 500 = 0 then prints("   top family ",k," of ",#ff_ftops,", ",print_time_string(elapsed_ms()-start)) fi
+              od
+    in prints(new_line,"fell_certify(",G,"): unip_flag ",unip_flag,", ",#Arthur_unipotent_representations(G),
+              " Arthur unipotents, ",#non_Arthur_unipotent_representations(G)," LMB");
+       prints("  top fams | temp | real | wk good | wk fair+WU | Arthur unip | LMB unip | not certified");
+       prints("  ",#ff_ftops," | ",kinds[1]," | ",kinds[2]," | ",kinds[3]," | ",kinds[4]," | ",kinds[5],
+              " | ",kinds[6]," | ",kinds[0]);
+       prints("  not certified by largest face dimension ",
+              for d:D+1 do count(for f in uncert do maxdim(f) = d od) od);
+       prints("  members tried ",tried,", factor tests ",fc_factor_hash.size()," in ",print_time_string(fc_factor_ms));
+       prints("  uncertified top families (one member each, largest face dimension, size):");
+       for f in uncert
+       do let members = (for c:nc if ff_fam[c] = f do ff_classes[c] fi od).##
+          in prints("   ",maxdim(f)," ",#members," ",ff_U[members[0]])
        od;
        prints("  total ",print_time_string(elapsed_ms()-start))

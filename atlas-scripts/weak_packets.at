@@ -546,6 +546,36 @@ set unipotent_representations(RealForm G)=[Param]:
 
 set unipotents(RealForm G)=[Param]:unipotent_representations(G)
 
+{the extra (non-Arthur) unipotent representations of G that are recorded in the *_unipdata.at files
+ (*_non_Arthur_data), whatever non_Arthur_unip_flag says; only for the forms stored there (F4_s,
+ E6_s, E6_q, E7_s, E7_q, E7_h, E8_s, E8_q), [] for every other G}
+set non_Arthur_unipotent_representations(RealForm G) = [Param]:
+    let data =
+        if G = F4_s then F4_s_non_Arthur_data
+        elif G = E6_s then E6_sc_s_non_Arthur_data
+        elif G = E6_q then E6_sc_q_non_Arthur_data
+        elif G = E7_s then E7_sc_s_non_Arthur_data
+        elif G = E7_q then E7_sc_q_non_Arthur_data
+        elif G = E7_h then E7_sc_h_non_Arthur_data
+        elif G = E8_s then E8_s_non_Arthur_data
+        elif G = E8_q then E8_q_non_Arthur_data
+        else [(int,ratvec,ratvec)]: []
+        fi
+    in for (x,lambda,nu) in data do parameter(G,x,lambda,nu) od
+
+{Arthur's unipotent representations of G: unipotent_representations(G) without the non-Arthur
+ ones (which it contains when non_Arthur_unip_flag was set)}
+set Arthur_unipotent_representations(RealForm G) = [Param]:
+    let extra = non_Arthur_unipotent_representations(G)
+    in for p in unipotent_representations(G) if none(for q in extra do q = p od) do p fi od
+
+set is_Arthur_unipotent(Param p) = bool:
+    any(for q in Arthur_unipotent_representations(p.real_form) do q = p od)
+
+{the extra unitary "unipotent" representations recorded with the tables of Arthur unipotents}
+set is_Losev_MasonBrown_unipotent(Param p) = bool:
+    any(for q in non_Arthur_unipotent_representations(p.real_form) do q = p od)
+
 {calculate one derived simple factor at a time. (These used to read big_unitary_hash.uhash(dL)
  when it contained dL.trivial, "assuming it has all unipotents of dL": wrong, since the uhash holds
  every unitary representation found for dL, and unneeded, since big_unitary_hash is seeded with the

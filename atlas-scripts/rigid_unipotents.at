@@ -1002,8 +1002,9 @@ in prints("number of unipotents = ", #list);
 for p in list do prints(p, "  unitary = ", is_unitary(p)) od od
 
 {enumerates unipotents for complexification}
-set unipotentsC(unipotent_datum (O,gamma)) = [Param]:
+set unipotentsC(unipotent_datum (O,gamma0)) = [Param]:
 let G=O.root_datum, d=O.dim
+then gamma=dominant(G,gamma0) {the tests below need gamma dominant}
 then GC=G.complexification
 then list=all_parameters_gamma(GC,gamma##gamma)
 then id = integrality_datum(G,gamma)
@@ -1019,8 +1020,9 @@ in if is_regular(G,gamma)
    fi
 
 {enumerates unipotents for complexification}
-set unipotentsR(RealForm G, unipotent_datum (O,gamma)) = [Param]:
-let list=all_parameters_gamma(G,gamma), d = O.dim\2
+set unipotentsR(RealForm G, unipotent_datum (O,gamma0)) = [Param]:
+let gamma=dominant(G,gamma0) {the tau test below needs gamma dominant}
+then list=all_parameters_gamma(G,gamma), d = O.dim\2
 then id = integrality_datum(G,gamma)
 then non_sing = for alphavee@j in id.simple_coroots
      	      	do if alphavee*gamma > 0 then [j]
