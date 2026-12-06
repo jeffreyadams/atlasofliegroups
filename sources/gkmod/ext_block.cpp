@@ -2008,7 +2008,7 @@ const ext_kl::KL_table& ext_block::kl_table
 }
 
 void ext_block::swallow // integrate older partial block, using |embed| mapping
-  (ext_block&& sub, const BlockEltList& embed, const Permutation& simple_pi)
+  (ext_block&& sub, const BlockEltList& embed)
 {
   if (sub.KL_ptr!=nullptr)
   {
@@ -2023,7 +2023,7 @@ void ext_block::swallow // integrate older partial block, using |embed| mapping
       assert(eblock_embed.back()!=size()); // check that lookup succeeded
     }
 #ifndef NDEBUG
-    check_descents(sub.KL_ptr->aux,eblock_embed,simple_pi,KL_ptr->aux);
+    check_descents(sub.KL_ptr->aux,eblock_embed,KL_ptr->aux);
 #endif
     KL_ptr->swallow(std::move(*sub.KL_ptr),eblock_embed);
   }

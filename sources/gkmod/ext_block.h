@@ -158,7 +158,7 @@ class ext_block
   const ext_kl::KL_table& kl_table(ext_KL_hash_Table* pool,BlockElt limit);
 
   void swallow // integrate an older partial block, with mapping of elements
-  (ext_block&& sub, const BlockEltList& embed, const Permutation& simple_pi);
+    (ext_block&& sub, const BlockEltList& embed);
 
 // accessors
 

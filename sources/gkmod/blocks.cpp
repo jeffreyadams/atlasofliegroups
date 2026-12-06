@@ -1395,50 +1395,27 @@ RankFlags permute(RankFlags in, const Permutation& pi)
 }
 
 void check_sub_block
-  (const common_block& sub,
-   const BlockEltList& embed, const Permutation& simple_pi,
-   const common_block& block)
+  (const common_block& sub, const BlockEltList& embed, const common_block& block)
 {
   for (BlockElt z=0; z<sub.size(); ++z)
   {
     assert(sub.length(z) == block.length(embed[z]));
-    assert(sub.descent(z).permuted(simple_pi)==block.descent(embed[z]));
+    assert(sub.descent(z)==block.descent(embed[z]));
     for (weyl::Generator s=0; s<block.rank(); ++s)
       if (sub.cross(s,z)!=UndefBlock)
-	assert(embed[sub.cross(s,z)]==block.cross(simple_pi[s],embed[z]));
+	assert(embed[sub.cross(s,z)]==block.cross(s,embed[z]));
   }
 }
 #endif
 
-Permutation induced
-  (const Permutation& pi, const ext_gens& ins, const ext_gens& outs)
-{
-  assert(ins.size()==outs.size());
-  std::vector<weyl::Generator> orig(pi.size());
-  for (unsigned int i=0; i<outs.size(); ++i)
-  { const auto& orbit = outs[i];
-    orig[orbit.s0] = i;
-    if (orbit.type!=ext_gen::one)
-      orig[orbit.s1] = i;
-  }
-  Permutation result; result.reserve(ins.size());
-  for (const auto& orbit : ins)
-  {
-    result.push_back(orig[pi[orbit.s0]]);
-    if (orbit.type!=ext_gen::one)
-      assert(orig[pi[orbit.s1]]==result.back());
-  }
-  return result;
-}
-
 // integrate an older partial block, with mapping of elements
 void common_block::swallow
-(common_block&& sub, const repr::block_modifier& bm, const BlockEltList& embed,
+(common_block&& sub, const RatWeight& shift, const BlockEltList& embed,
    KL_hash_Table* KL_pol_hash, ext_KL_hash_Table* ext_KL_pol_hash)
 // note: our elements and links are not touched, so coordinates irrelevant here
 {
 #ifndef NDEBUG
-  check_sub_block(sub,embed,bm.simple_pi,*this);
+  check_sub_block(sub,embed,*this);
 #endif
   BruhatOrder&& Bruhat = std::move(sub).Bruhat_order(); // generate for pilfering
   for (BlockElt z=0; z<sub.size(); ++z)
@@ -1469,21 +1446,16 @@ void common_block::swallow
     auto& sub_eblock = data.eblock;
     RatWeight block_shift = data.shift; // take a copy to be modified
     assert(sub.is_integral_orthogonal(block_shift));
-    assert(sub.is_integral_orthogonal(bm.shift));
-    block_shift += bm.shift;
+    assert(sub.is_integral_orthogonal(shift));
+    block_shift += shift;
     assert(ic.is_delta_fixed(block_shift));
-    assert(W.conjugate(rd,bm.w,delta)==delta); // we need commutation here
-    rd.act(W.word(bm.w),block_shift); // make shift in "our" attitude
     assert(is_integral_orthogonal(block_shift));
     auto& eblock = // find/create |ext_block|
       extended_block(block_shift,delta,ext_KL_pol_hash);
     for (unsigned int n=0; n<sub_eblock.size(); ++n)
       assert(eblock.is_present(embed[sub_eblock.z(n)]));
     // transfer computed KL data:
-    eblock.swallow(std::move(sub_eblock), embed,
-		   induced(bm.simple_pi,
-			   sub_eblock.folded_generators(),
-			   eblock.folded_generators()));
+    eblock.swallow(std::move(sub_eblock), embed);
   }
 #endif
 } // |common_block::swallow|

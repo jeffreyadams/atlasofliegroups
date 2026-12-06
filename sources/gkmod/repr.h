@@ -460,9 +460,14 @@ protected: // so that |Rep_table| can directly use these
 			 RootNbrSet pos_to_neg) const; // |pos_to_neg| by value
 
 
-  // modifier for block for |srm1, loc1| relative to stored one for |srm0, loc0|
+  // find integrally orthogonal shift to |gamlam| transforming |srm0| to |srm1|
+  RatWeight int_orth_shift
+    (const StandardReprMod& srm0, const StandardReprMod& srm1,
+     unsigned int int_nr) const;
+  // modifier for for |srm0| block using |loc|, to block that produced |srm|
   block_modifier make_relative_to
-    (const StandardReprMod& srm0, StandardReprMod srm1, locator&& loc1) const;
+    (const StandardReprMod& srm0, const StandardReprMod& srm1,
+     locator&& loc) const;
   void extend (const WeylWord& ww, locator& loc) const;
 
  private:
