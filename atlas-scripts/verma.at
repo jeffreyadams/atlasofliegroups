@@ -128,7 +128,12 @@ set is_irreducible_generalized_Verma(RootDatum R, [int] S, ratvec lambda) = bool
     let cs = generalized_Verma_composition_series(R,S,lambda)
     in #cs = 1 and all(for c@p in cs do c = 1 od)
 
-{Independent check, Jantzen's simplicity criterion (Moduln mit einem hoechsten Gewicht, 1979):
+{Jantzen's simplicity criterion (J.C. Jantzen, Kontravariante Formen auf induzierten Darstellungen
+ halbeinfacher Lie-Algebren, Math. Ann. 226 (1977); also Moduln mit einem hoechsten Gewicht, LNM 750
+ (1979), and Humphreys, Representations of Semisimple Lie Algebras in the BGG Category O, 9.13).
+ It follows from the Jantzen sum formula, and is necessary and sufficient for all lambda with
+ lambda - rho dominant integral for l. It needs no KL computation, so it is usually much faster
+ than is_irreducible_generalized_Verma, which also gives the composition series.
  N is irreducible iff sum over positive roots beta not in l with <lambda,beta^vee> a positive integer
  of theta(s_beta lambda) is 0, where theta(mu) = sign(y) [N(y mu)] if y mu is l-dominant regular
  (y in W_L), and 0 if mu is l-singular. The classes [N(mu)] for distinct l-dominant mu are
