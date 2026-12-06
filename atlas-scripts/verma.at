@@ -124,7 +124,7 @@ set generalized_Verma_C(RootDatum R, [int] S, ratvec lambda) = ParamPol:
 set generalized_Verma_composition_series(RootDatum R, [int] S, ratvec lambda) = ParamPol:
     composition_series(generalized_Verma_C(R,S,lambda))
 
-set is_irreducible_generalized_Verma(RootDatum R, [int] S, ratvec lambda) = bool:
+set is_irreducible_generalized_Verma_BG(RootDatum R, [int] S, ratvec lambda) = bool:
     let cs = generalized_Verma_composition_series(R,S,lambda)
     in #cs = 1 and all(for c@p in cs do c = 1 od)
 
@@ -133,12 +133,12 @@ set is_irreducible_generalized_Verma(RootDatum R, [int] S, ratvec lambda) = bool
  (1979), and Humphreys, Representations of Semisimple Lie Algebras in the BGG Category O, 9.13).
  It follows from the Jantzen sum formula, and is necessary and sufficient for all lambda with
  lambda - rho dominant integral for l. It needs no KL computation, so it is usually much faster
- than is_irreducible_generalized_Verma, which also gives the composition series.
+ than is_irreducible_generalized_Verma_BG, which also gives the composition series.
  N is irreducible iff sum over positive roots beta not in l with <lambda,beta^vee> a positive integer
  of theta(s_beta lambda) is 0, where theta(mu) = sign(y) [N(y mu)] if y mu is l-dominant regular
  (y in W_L), and 0 if mu is l-singular. The classes [N(mu)] for distinct l-dominant mu are
  independent, so this is a cancellation test on (mu, coefficient) pairs.}
-set is_irreducible_generalized_Verma_Jantzen(RootDatum R, [int] S, ratvec lambda) = bool:
+set is_irreducible_generalized_Verma(RootDatum R, [int] S, ratvec lambda) = bool:
     let CI = rational_inverse(^R.simple_coroots*R.simple_roots) {simple-root coordinates of a root
          beta: CI*(^simple_coroots*beta); works when R is not semisimple}
     then in_L(vec beta) = bool: let c = CI*(^R.simple_coroots*beta)
