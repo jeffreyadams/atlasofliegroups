@@ -84,3 +84,82 @@ set Springer_orbit_Verma(RootDatum R, ratvec lambda) =
     in OSpringer
 
 }
+
+{Generalized Verma modules N = U(g) (x)_{U(q)} E, q the standard parabolic whose Levi l has simple
+ roots S (indices into R.simple_roots), E the irreducible finite-dimensional l-module of highest
+ weight lambda - rho, so <lambda,alpha^vee> is a positive integer for alpha in S.
+
+ In the Grothendieck group of category O, N = sum over y in W_L of sign(y) M(y lambda) (Verma
+ modules, M(mu) of highest weight mu - rho). Bernstein-Gelfand (Compositio 41, 1980, Theorem 5.9):
+ for a fixed right infinitesimal character, M -> L(M(mu),M) is an equivalence from (a block of)
+ category O to Harish-Chandra modules of the complexification R_C, taking Verma modules to
+ standard modules and irreducibles to irreducibles. As in C_parameter above, M(mu) goes to the
+ standard module of R_C with (gamma_L, gamma_R) = (mu, -lambdadom - 2rho), the same gamma_R for all
+ mu in W_L lambda (W_L is in the integral Weyl group of lambda). So the composition series of N is
+ that of the virtual standard module sum_y sign(y) parameter_g(R_C, y lambda, gamma_R).}
+
+{the orbit W_L lambda, with signs: [(sign(y), y lambda)] (lambda regular for L, so this is W_L)}
+set W_L_orbit(RootDatum R, [int] S, ratvec lambda) = [(int,ratvec)]:
+    let out = [(int,ratvec)]: [(1,lambda)], i = 0
+    in while i < #out
+       do let (s,v) = out[i]
+          in for j in S
+             do let w = v - (R.simple_coroots[j]*v) * R.simple_roots[j]
+                in if none(for (,u) in out do u = w od) then out #:= (-s,w) fi
+             od;
+          i +:= 1
+       od; out
+
+{N as a virtual sum of standard modules of R.complexification}
+set generalized_Verma_C(RootDatum R, [int] S, ratvec lambda) = ParamPol:
+    assert(all(for j in S do let c = R.simple_coroots[j]*lambda in is_integer(c) and c > 0 od),
+           "generalized_Verma_C: lambda - rho is not dominant integral for the Levi");
+    let Rint = integrality_datum(R,lambda)
+    then (,lambdadom) = from_dominant(Rint,lambda), R_C = R.complexification
+    then gamma_R = -lambdadom - 2*R.rho
+    then terms = for (s,v) in W_L_orbit(R,S,lambda) do s*parameter_g(R_C, v, gamma_R) od
+    in sum(R_C, terms)
+
+{the composition series of N (irreducibles of R.complexification, as in C_parameter)}
+set generalized_Verma_composition_series(RootDatum R, [int] S, ratvec lambda) = ParamPol:
+    composition_series(generalized_Verma_C(R,S,lambda))
+
+set is_irreducible_generalized_Verma(RootDatum R, [int] S, ratvec lambda) = bool:
+    let cs = generalized_Verma_composition_series(R,S,lambda)
+    in #cs = 1 and all(for c@p in cs do c = 1 od)
+
+{Independent check, Jantzen's simplicity criterion (Moduln mit einem hoechsten Gewicht, 1979):
+ N is irreducible iff sum over positive roots beta not in l with <lambda,beta^vee> a positive integer
+ of theta(s_beta lambda) is 0, where theta(mu) = sign(y) [N(y mu)] if y mu is l-dominant regular
+ (y in W_L), and 0 if mu is l-singular. The classes [N(mu)] for distinct l-dominant mu are
+ independent, so this is a cancellation test on (mu, coefficient) pairs.}
+set is_irreducible_generalized_Verma_Jantzen(RootDatum R, [int] S, ratvec lambda) = bool:
+    let CI = rational_inverse(^R.simple_coroots*R.simple_roots) {simple-root coordinates of a root
+         beta: CI*(^simple_coroots*beta); works when R is not semisimple}
+    then in_L(vec beta) = bool: let c = CI*(^R.simple_coroots*beta)
+         in all(for a@i in c do a = 0 or any(for j in S do j = i od) od)
+    then to_L_dominant(ratvec mu) = (int,ratvec):
+         let s = 1, v = mu, again = true
+         in while again
+            do again := false;
+               for j in S
+               do if not again
+                  then let c = R.simple_coroots[j]*v
+                       in if c < 0 then v := v - c*R.simple_roots[j]; s := -s; again := true fi
+                  fi
+               od
+            od;
+            if any(for j in S do R.simple_coroots[j]*v = 0 od) then (0,v) else (s,v) fi
+    then sums = [(ratvec,int)]: []
+    in for beta@k in R.posroots
+       do if not in_L(beta)
+          then let c = R.poscoroots[k]*lambda
+               in if is_integer(c) and c > 0
+                  then let (s,v) = to_L_dominant(lambda - c*beta)
+                       in if s != 0
+                          then let i = first(for (u,) in sums do u = v od)
+                               in if i < 0 then sums #:= (v,s) else let (u,a) = sums[i] in sums[i] := (u,a+s) fi
+                          fi
+                  fi
+          fi
+       od; all(for (,a) in sums do a = 0 od)
