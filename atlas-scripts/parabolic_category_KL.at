@@ -1,0 +1,223 @@
+{KL polynomials for the induced Hecke module M = H(W) (x)_{H(W_L)} M_L, where M_L is given
+ by the W-graph of a block of L (KL basis C_z). Regular integral infinitesimal character.
+
+ Basis of M: b(v,z) = u^-l(v) T_v (x) C_z, v in W^L (minimal length in v W_L), z in the
+ L-block. Hecke algebra: (T_s - q)(T_s + 1) = 0, q = u^2. W-graph action on C_z:
+   t in tau(z):  T_t C_z = q C_z
+   otherwise:    T_t C_z = -C_z + u sum mu(i) C_i  over edges z->i with t in tau(i).
+ bar(u) = u^-1, bar(T_v) = T_{v^-1}^-1, bar(C_z) = C_z.
+ KL basis: Gamma_x = sum_y p(y,x) b_y, bar invariant, p(x,x) = 1, p(y,x) in u^-1 Z[u^-1].
+ Laurent polynomials in u are vecs of length 2D+1, entry D+k = coefficient of u^k.}
+<basic.at
+<parabolics.at
+
+set LP_D = int: 24
+set LP_zero = vec: null(2*LP_D+1)
+set LP_one = vec: let v = LP_zero in v[LP_D] := 1; v
+set LP_is_zero(vec p) = bool: p = LP_zero
+set LP_shift(vec p, int k) = vec:
+    let v = LP_zero
+    in for c@i in p do if c != 0 then let j = i + k in assert(j >= 0 and j < #v, "LP overflow"); v[j] := c fi od; v
+set LP_bar(vec p) = vec: for i: #p do p[#p-1-i] od
+set LP_mul(vec a, vec b) = vec:
+    let c0 = convolve(a,b) {index i+j has degree i+j-2D; convolve may drop trailing zeros}
+    then c = c0 ## null(4*LP_D+1-#c0)
+    in for k: #c do if c[k] != 0 then assert(k >= LP_D and k <= 3*LP_D, "LP overflow in mul") fi od;
+       for d: 2*LP_D+1 do c[d+LP_D] od
+set LP_negpart(vec p) = vec: for c@i in p do if i < LP_D then c else 0 fi od
+set LP_at_1(vec p) = int: sum(p)
+
+{the induced module data}
+set_type KLIData = (RootDatum kR, [int] kSG, [int] kSL, [WeylElt] kWL, [[int]] ktau, [[(int,int)]] kout)
+{kSG: simple roots (indices in kR) generating the ambient Weyl group, kSL those of L}
+
+{minimal coset representatives v of W/W_L (v alpha_t > 0 for t in SL), by increasing length}
+set min_coset_reps(RootDatum R, [int] SG, [int] SL) = [WeylElt]:
+    let ok(WeylElt v) = bool: all(for t in SL do is_posroot(R, v*R.simple_roots[t]) od)
+    then out = [WeylElt]: [id_W(R)], i = 0
+    in while i < #out
+       do let v = out[i]
+          in for s: #SG
+             do let w = W_gen(R,SG[s])*v
+                in if length(w) > length(v) and ok(w) and none(for y in out do y = w od) then out #:= w fi
+             od; i +:= 1
+       od; out
+
+{for s = SG[si] and v = WL[i]: (1,j) sv = WL[j] longer; (2,j) sv = WL[j] shorter; (3,t) sv = v s_t, t in SL}
+set s_type(KLIData D, int si, int i) = (int,int):
+    let (R,SG,SL,WL,,) = D then v = WL[i] then w = W_gen(R,SG[si])*v
+    then j = first(for y in WL do y = w od)
+    in if j >= 0 then (if length(w) > length(v) then 1 else 2 fi, j)
+       else let beta = v.inverse*R.simple_roots[SG[si]]
+            then t = first(for a in SL do R.simple_roots[a] = beta od)
+            in assert(t >= 0, "s_type: not a simple root of L"); (3, SL[t])
+       fi
+
+set n_KLI(KLIData D) = int: let (,,,WL,tau,) = D in #WL * #tau
+set idx(KLIData D, int i, int z) = int: let (,,,,tau,) = D in i*#tau + z
+
+{T_s on a module element E (list of Laurent polys indexed by basis)}
+set T_s(KLIData D, [[(int,int)]] types, int s, [vec] E) = [vec]:
+    let (,,,WL,tau,out) = D then nz = #tau then Rs = for i: #E do LP_zero od
+    in for p@k in E
+       do if not LP_is_zero(p)
+          then let i = k \ nz, z = k % nz then (ty,j) = types[s][i]
+          in if ty = 1 then let a = idx(D,j,z) in Rs[a] := Rs[a] + LP_shift(p,1)
+             elif ty = 2 then Rs[k] := Rs[k] + LP_shift(p,2) - p;
+                  let a = idx(D,j,z) in Rs[a] := Rs[a] + LP_shift(p,1)
+             else let t = j
+                  in if any(for a in tau[z] do a = t od) then Rs[k] := Rs[k] + LP_shift(p,2)
+                     else Rs[k] := Rs[k] - p;
+                          for (y,m) in out[z]
+                          do if any(for a in tau[y] do a = t od)
+                             then let a = idx(D,i,y) in Rs[a] := Rs[a] + m*LP_shift(p,1) fi
+                          od
+                     fi
+             fi
+          fi
+       od; Rs
+
+set KL_induced(KLIData D) = ([int] {lengths of v}, [[vec]] {P[x][y] = p(y,x)}):
+    let (R,SG,SL,WL,tau,out) = D then nz = #tau then n = #WL*nz
+    then types = for s: #SG do for i: #WL do s_type(D,s,i) od od
+    then unit(int k) = [vec]: for j: n do if j = k then LP_one else LP_zero fi od
+    then barb = [[vec]]: for k: n do [vec]: [] od
+    in for k: n
+       do let i = k \ nz, z = k % nz
+          in if i = 0 then barb[k] := unit(k)
+             else let s = first(for a: #SG do let (ty,) = types[a][i] in ty = 2 od)
+                  then (,j) = types[s][i]
+                  then E = barb[idx(D,j,z)]
+                  then TE = T_s(D,types,s,E)
+                  {bar b(v,z) = u T_s^-1 bar b(sv,z), T_s^-1 = u^-2 T_s + u^-2 - 1}
+                  in barb[k] := for a: n do LP_shift(TE[a],-1) + LP_shift(E[a],-1) - LP_shift(E[a],1) od
+             fi
+       od;
+       let lens = for k: n do length(WL[k\nz]) od
+       then P = for x: n
+            do let p = for y: n do if y = x then LP_one else LP_zero fi od
+               in for jj: x
+                  do let y = x-1-jj, h = LP_zero
+                     in for xx: n
+                        do if xx != y and not LP_is_zero(p[xx]) and not LP_is_zero(barb[xx][y])
+                           then h := h + LP_mul(barb[xx][y], LP_bar(p[xx])) fi
+                        od;
+                        assert(LP_bar(h) = -h, "KL_induced: h not anti-invariant");
+                        p[y] := LP_negpart(h)
+                  od; p
+            od
+       in (lens, P)
+
+{data from atlas: Levi L of a parabolic, block of the L-parameter pL}
+set KLI_data(RootDatum R, RealForm L, Param pL) = KLIData:
+    let RL = L.root_datum
+    then SL = for a in RL.simple_roots do first(for b in R.simple_roots do b = a od) od
+    then (,graph) = W_graph(pL)
+    then tau = for (t,) in graph do for a in t do SL[a] od od
+    then out = for (,o) in graph do o od
+    in assert(all(for a in SL do a >= 0 od), "Levi simple roots not simple in G");
+       (R, for i: R.semisimple_rank do i od, SL, min_coset_reps(R, for i: R.semisimple_rank do i od, SL), tau, out)
+
+{KL polynomials relative to the standard basis T_v (x) a_z' (standards U(g) (x)_q I(pL_z')):
+ Q[x][x'] = sum_z p((v,z),x) * sgnmode-sign * u^(l(z')-l(z)) P^L(z',z)(u^2), with P^L from KL_block(pL).
+ Returns (total lengths l(v)+l_L(z), Q).}
+set KL_induced_std(KLIData D, Param pL, int sgnmode) = ([int],[[vec]]):
+    let (,,,WL,tau,) = D then nz = #tau
+    then (B,,M,polys) = KL_block(pL)
+    then lL = for b in B do length(b) od
+    then PL(int a, int b) = vec: {u^(l(a)-l(b)) P^L(a,b)(u^2), signed}
+         if a > b then LP_zero
+         else let P = polys[M[a,b]], v = LP_zero
+              in for c@k in P do v[LP_D + 2*k + lL[a] - lL[b]] := c od;
+                 if sgnmode = 1 then minus_1^(lL[b]-lL[a]) * v else v fi
+         fi
+    then PLm = for a: nz do for b: nz do PL(a,b) od od
+    then (,p) = KL_induced(D)
+    then n = #p
+    then lens = for k: n do length(WL[k\nz]) + lL[k%nz] od
+    in assert(#B = nz, "block size differs from W-graph size");
+       (lens,
+        for x: n
+        do for xp: n
+           do let i = xp\nz, zp = xp%nz, q = LP_zero
+              in for z: nz do let c = p[x][i*nz+z] in if not LP_is_zero(c) then q := q + LP_mul(c, PLm[zp][z]) fi od; q
+           od
+        od)
+
+{checks on Q: degree < 0 off the diagonal, parity of degrees = l(x)-l(x'), sign pattern;
+ returns (#nonzero off-diagonal, #bad degree, #bad parity, #negative coeffs, #positive coeffs)}
+set check_Q(([int],[[vec]]) (lens,Q)) = (int,int,int,int,int):
+    let nnz = 0, bdeg = 0, bpar = 0, neg = 0, pos = 0
+    in for col@x in Q
+       do for q@xp in col
+          do if xp != x and not LP_is_zero(q)
+             then nnz +:= 1;
+                  for c@k in q
+                  do if c != 0
+                     then let d = k - LP_D
+                     in if d >= 0 then bdeg +:= 1 fi;
+                        if (d + lens[x] - lens[xp]) % 2 != 0 then bpar +:= 1 fi;
+                        if c < 0 then neg +:= 1 else pos +:= 1 fi
+                     fi
+                  od
+             fi
+          od
+       od; (nnz, bdeg, bpar, neg, pos)
+
+{W-graph of the induced module, read off from its KL basis: tau(x), and edges x -> y where
+ T_s Gamma_x = -Gamma_x + u sum mu Gamma_y for s not in tau(x) (s in tau(y)). Asserts this form.}
+set W_graph_induced(KLIData D, [[vec]] P) = ([[int]],[[(int,int)]]):
+    let (R,SG,SL,WL,tau,out) = D then nz = #tau then n = #WL*nz
+    then types = for s: #SG do for i: #WL do s_type(D,s,i) od od
+    then in_tau(int x, int s) = bool: {s = position in SG}
+         let (ty,j) = types[s][x\nz] in ty = 2 or (ty = 3 and any(for a in tau[x%nz] do a = j od))
+    then taus = for x: n do ##(for s: #SG do if in_tau(x,s) then [SG[s]] else [] fi od) od
+    then outs = for x: n do [(int,int)]: [] od
+    in for x: n
+       do for s: #SG
+          do if not in_tau(x,s)
+             then let E = T_s(D,types,s,P[x])
+                  in for y: n do E[y] := E[y] + P[x][y] od;
+                     for jj: n
+                     do let y = n-1-jj then c = E[y]
+                        in if not LP_is_zero(c)
+                           then let mu = c[LP_D+1]
+                                in assert(c = mu*LP_shift(LP_one,1), "W-graph: coefficient not u*integer");
+                                   assert(in_tau(y,s), "W-graph: edge to y with s not in tau(y)");
+                                   let found = false
+                                   in for (yy,m) in outs[x] do if yy = y then assert(m = mu, "mu depends on s"); found := true fi od;
+                                      if not found then outs[x] #:= (y,mu) fi;
+                                      for k: n do E[k] := E[k] - LP_mul(c, P[y][k]) od
+                           fi
+                     od
+             fi
+          od
+       od; (taus, outs)
+
+{transitivity: induce L -> L1 -> G versus L -> G; L1 has simple roots S1 (containing those of L).
+ Returns the number of mismatched coefficients of the KL basis, written in the direct b-basis.}
+set test_transitive(RootDatum R, [int] S1, KLIData D) = int:
+    let (,SG,SL,WL,tau,out) = D then nz = #tau
+    then D1 = KLIData: (R, S1, SL, min_coset_reps(R,S1,SL), tau, out)
+    then (,P1) = KL_induced(D1) then (tau1,out1) = W_graph_induced(D1,P1)
+    then (,,,W1,,) = D1
+    then D2 = KLIData: (R, SG, S1, min_coset_reps(R,SG,S1), tau1, out1)
+    then (,P2) = KL_induced(D2) then (,,,W2,,) = D2
+    then (,P) = KL_induced(D)
+    then n1 = #W1*nz, n = #WL*nz
+    then dindex(int i2, int k1) = int: {two-step index (i2, (i1,z)) -> direct index}
+         let i1 = k1\nz, z = k1%nz then v = W2[i2]*W1[i1]
+         then i = first(for w in WL do w = v od) in assert(i >= 0, "coset product"); i*nz + z
+    then bad = 0
+    in assert(#W2*n1 = n, "sizes");
+       for i2: #W2 do for m: n1
+       do let X = i2*n1 + m then comp = for k: n do LP_zero od
+          in for j2: #W2 do for m1: n1
+             do let c = P2[X][j2*n1+m1]
+                in if not LP_is_zero(c)
+                   then for k1: n1 do let d = P1[m1][k1] in if not LP_is_zero(d)
+                        then let k = dindex(j2,k1) in comp[k] := comp[k] + LP_mul(c,d) fi od
+                   fi
+             od od;
+             let x = dindex(i2,m) in for k: n do if comp[k] != P[x][k] then bad +:= 1 fi od
+       od od; bad
