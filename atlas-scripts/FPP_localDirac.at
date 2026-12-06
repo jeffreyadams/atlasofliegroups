@@ -992,7 +992,7 @@ set local_testK_hash(KGBElt x, ratvec lambda, LocalVertexData Lvd,
 				       	    newStatuses[k] := "F"
 				       	    elif all(for stat in stats do stat > 0 od)
 				       	    then newStatuses[k] := "T"
-				       	    el}if any(for p in ps do @bool: not tester(p) od)
+				       	    el}if (real_ind_herm_flag and rih_nonunitary(pC,HT,FVKH[d][j][d+1])) or any(for p in ps do @bool: not tester(p) od)
 				       	    then let before = newStatuses
 				       	         in newStatuses:= updateNUclassesB(newStatuses, gr, k);
 				       	            record_nu_class(x,lambda,Lvd,FVKH,eq,k,ps,HT,before,newStatuses);
@@ -1074,7 +1074,7 @@ set local_testK_hash(KGBElt x, ratvec lambda, LocalVertexData Lvd,
 				then newStatuses:= downdateUclassesR(newStatuses, below, K, "T");
 				     newStatuses[K]:= "T"
 				el}
-				if any(for p in ps do @bool: not tester(p) od)
+				if (real_ind_herm_flag and rih_nonunitary(pC,HT,FVKH[d][j][d+1])) or any(for p in ps do @bool: not tester(p) od)
 				then record_nu_class(x,lambda,Lvd,FVKH,eq,K,ps,HT,newStatuses,newStatuses);
 				     newStatuses[K] := "F"
 				else newStatuses:= downdateUclassesR(newStatuses, below, K, "T");

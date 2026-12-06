@@ -108,3 +108,17 @@ set write_preLeviTheta_nu() = void:
     for i:big_unitary_hash.real_form_size()
     do write_preLeviTheta_nu(big_unitary_hash.rf_index(i))
     od
+
+{Impure-height preload for the real Levis used by real_ind_herm_flag (rih_one in FPP_faces_herm.at):
+ every real form other than G in big_unitary_hash with known nonunitary Params, written as by
+ write_preLeviTheta_nu (unitary Params, nonunitary Params with heights, witnesses). The Levis that
+ rih_levi builds are matched to the reloaded real forms (checked on F4_s).
+
+ usage (after a run of G with real_ind_herm_flag := true):
+   > preLeviRealNuE7s.at write_preLeviReal_nu(E7_s)}
+set write_preLeviReal_nu(RealForm G) = void:
+    write_preload_helpers();
+    for i:big_unitary_hash.real_form_size()
+    do let M = big_unitary_hash.rf_index(i)
+       in if M != G and #big_unitary_hash.nu_heights(M) > 0 then write_preLeviTheta_nu(M) fi
+    od

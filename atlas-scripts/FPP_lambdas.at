@@ -201,17 +201,14 @@ set icp_lin_K = 1     {max number of maximal Levis M' (lines tau) to collect}
 set icp_lin_b = 1     {branching: number of best choices tried at each step}
 set icp_lin_nodes = 200 {cap on search nodes}
 set icp_lin_maxdepth = -1 {at most this many roots to reach nu; negative d means dim a + d}
-{(p0, [(q,tau)]): as ind_cand_params_lin, also giving p0 = to_no_Cplus(p) and for each candidate q
- on M' the coweight tau (coordinates of p0) whose centralizer is M'}
-set ind_cand_params_lin_tau(Param p) = (Param,[(Param,vec)]):
-    icp_lin_count[0] +:= 1;
-    if not equivalent(p,twist(p)) then return (p,[]) fi;
-    let G = p.real_form, rd = p.root_datum
-    then p0 = to_no_Cplus(p)
-    then x0 = p0.x, theta = p0.x.involution
+{the greedy search of ind_cand_params_lin_tau at any KGBElt x0, for nu in the (-1)-eigenspace of
+ theta_x0: the coweights tau (first nonzero entry positive) whose centralizers M' are maximal real
+ Levis at x0 with nu in the span of the restricted roots of M' (at most icp_lin_K of them)}
+set icp_lin_lines(KGBElt x0, ratvec nu) = [vec]:
+    let rd = x0.root_datum, theta = x0.involution
     then dim_a = rank(1-theta)
-    then () = if dim_a = 0 then return (p0,[]) fi
-    then A = rd.invariant_form_matrix
+    in if dim_a = 0 then [] else
+    let A = rd.invariant_form_matrix
     then Q(ratvec v, ratvec w) = rat: v*A*w
     {restricted roots, doubled to stay integral, one of each +-pair}
     then res = [vec]:
@@ -221,21 +218,20 @@ set ind_cand_params_lin_tau(Param p) = (Param,[(Param,vec)]):
 	     	  	   	   in if v[i] > 0 then [v] else [-v] fi
 	     fi
 	  od.##).no_reps
-    then t_setup = elapsed_ms()
     then perp([ratvec] E, ratvec v) = ratvec:
     	 let u = v in for e in E do u -:= (Q(v,e)/Q(e,e))*e od; u
     {depth first search for sets of dim a - 1 independent restricted roots with nu in their
      span, branching over the icp_lin_b best choices at each step (best: largest projection of
      the residual of nu on the new direction; once the residual is 0, any independent root
      extends); stop after icp_lin_K distinct lines tau, or icp_lin_nodes nodes}
-    then () = if #res = 0 then return (p0,[]) fi
+    then () = if #res = 0 then return [] fi
     {vectorized scoring: row i of RA is res[i]*A, so RA*v lists Q(res[i],v); N[i] is the squared
      norm of the component of res[i] orthogonal to the directions E chosen so far (0: in their span)}
     then RA = ^(mat: for alpha in res do alpha od)*A
     then N0 = [rat]: for alpha in res do Q(alpha,alpha) od
     then max_depth = min(if icp_lin_maxdepth < 0 then dim_a + icp_lin_maxdepth else icp_lin_maxdepth fi, dim_a - 1)
     then lines = [vec]: [], nodes = 0
-    then stack = [([vec],[ratvec],ratvec,[rat])]: [([vec]:[],[ratvec]:[],ratvec: p0.nu,N0)]
+    then stack = [([vec],[ratvec],ratvec,[rat])]: [([vec]:[],[ratvec]:[],ratvec: nu,N0)]
     then () =
 	 while #stack > 0 and #lines < icp_lin_K and nodes < icp_lin_nodes
 	 do let (chosen,E,r,N) = stack~[0] in stack := stack[:#stack-1]; nodes +:= 1;
@@ -278,6 +274,21 @@ set ind_cand_params_lin_tau(Param p) = (Param,[(Param,vec)]):
 		    od
 	    fi
 	 od
+    in lines
+    fi
+
+{(p0, [(q,tau)]): as ind_cand_params_lin, also giving p0 = to_no_Cplus(p) and for each candidate q
+ on M' the coweight tau (coordinates of p0) whose centralizer is M'}
+set ind_cand_params_lin_tau(Param p) = (Param,[(Param,vec)]):
+    icp_lin_count[0] +:= 1;
+    if not equivalent(p,twist(p)) then return (p,[]) fi;
+    let G = p.real_form, rd = p.root_datum
+    then p0 = to_no_Cplus(p)
+    then x0 = p0.x, theta = p0.x.involution
+    then dim_a = rank(1-theta)
+    then () = if dim_a = 0 then return (p0,[]) fi
+    then t_setup = elapsed_ms()
+    then lines = icp_lin_lines(x0, p0.nu)
     then t_search = elapsed_ms()
     then () = if #lines > 0 then icp_lin_count[1] +:= 1 fi
     then cands = make_Param_hash(), pairs = [(Param,vec)]: []

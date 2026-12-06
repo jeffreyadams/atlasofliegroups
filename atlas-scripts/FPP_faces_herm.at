@@ -5953,6 +5953,241 @@ set real_ind_vertex_vals = [int]: []
 set real_ind_vertex_count = [int]: [0,0,0,0,0] {examined, with candidates, irreducible, unitary, nonunitary}
 set real_ind_vertex_time = [int]: [0,0] {ms in: candidates and criterion, factor unitarity}
 set real_ind_vertex_caught = int: 0 {vertices dropped}
+
+{grci_flag: good range cohomological induction test on the local faces (vertices and edges) of
+ localFD_vertices_by_zero, localFD_1Dirac2_by_zero and localFD_1Dirac2_by_zero_old.
+ For (x,lambda) of positive height (so pL != p), let Q = LU be the theta-stable parabolic defined
+ by lam_thlam = (1+theta)*lambda and M the coroots of u (the coroots strictly positive on
+ lam_thlam). The face coordinate gamma is the infinitesimal character of p = parameter(x,lambda,gamma),
+ and p is in the good range for Q iff every entry of gamma*M is positive: one matrix product
+ per face. Then the constituents of finalize(p) and of finalize(pL) correspond bijectively,
+ preserving unitarity (David), so
+   some constituent of finalize(pL) known nonunitary: the face is dropped;
+   all constituents of finalize(pL) known unitary:    those of finalize(p) are recorded unitary.
+ pL = parameter(xL, lamL, w*gamma), with (xL,lamL,w) computed once per (x,lambda), the first time
+ a face is in the good range (David). Unitarity of a constituent of finalize(pL) is read factor
+ by factor (derived_factor_params0; compact factors are unitary, otherwise status(d,-1)), so it
+ needs the unitary duals of the theta-stable Levis (the preLeviTheta preloads).
+ F4_s (12/3/26): 15.8% of the faces of these functions are in the good range, 7.8% nonunitary
+ and 8.0% unitary. E7_s: 62% of faces at KGB[100:140], 3-6% at 1000-8000, 0 from 16000 up; on
+ KGB[4000:4100] 6 faces dropped and 100 recorded, same answers, 7% slower.}
+set grci_flag = false
+set grci_count = [int]: [0,0,0,0] {faces tested, grci positive, dropped, recorded unitary}
+set grci_time = int: 0 {in grci_face_status}
+set grci_data_time = int: 0 {in grci_data}
+set grci_string() = string:
+    "grci: " + grci_count[0].to_string + " faces tested, " + grci_count[1].to_string +
+    " in the good range, " + grci_count[2].to_string + " dropped, " + grci_count[3].to_string +
+    " recorded unitary, in " + print_time_string(grci_time) + " (setup " +
+    print_time_string(grci_data_time) + ")"
+
+{(M, Ldata) for (x,lambda): the columns of M are the coroots of u; M has no columns when grci_flag
+ is off or height(x,lambda) = 0 (then pL = p). Ldata() = (xL,lamL,w), computed on first use, with
+ pL = parameter(xL, lamL, w*gamma) the Levi parameter of parameter(x,lambda,gamma), as in
+ theta_stable_quasi_data.}
+set grci_data (KGBElt x, ratvec lambda) = (mat, (->(KGBElt,ratvec,WeylElt))):
+    let start = elapsed_ms(), n = x.root_datum.rank
+    then cache = [(KGBElt,ratvec,WeylElt)]: []
+    then Ldata = @(KGBElt,ratvec,WeylElt):
+	 (if #cache = 0
+	  then let q = parameter(x,lambda,0*lambda)
+	       then (w,) = from_dominant(q.root_datum, q.d_lambda)
+	       then winv = w.inverse
+	       then x1 = cross(winv,x)
+	       then L1 = parabolic_by_wt(winv*q.d_lambda, x1).Levi
+	       in cache := [(inverse_embed_KGB(x1,L1), winv*lambda + rho(L1) - rho(x.real_form), winv)]
+	  fi; cache[0])
+    then M = mat:
+	 if not grci_flag or height(parameter(x,lambda,0*lambda)) = 0 then null(n,0)
+	 else let P = x.root_datum.poscoroots
+	      then a = ((1+x.involution)*lambda)*P {pairings with lam_thlam}
+	      then idx = for s@i in a do if s != 0 then [i] else [] fi od.##
+	      {column(P,i), not P.columns: building the column list was 92% of this function}
+	      in if #idx = 0 then null(n,0)
+		 else for i in idx do if a[i] > 0 then column(P,i) else -column(P,i) fi od
+		 fi
+	 fi
+    in grci_data_time +:= elapsed_ms() - start; (M, Ldata)
+
+{-1: drop the face; 1: constituents of finalize(p) recorded unitary; 0: nothing known.
+ p = parameter(x,lambda,gamma): the face coordinate gamma is the infinitesimal character of p}
+set grci_face_status(Param p, ratvec gamma, (mat, (->(KGBElt,ratvec,WeylElt))) data) = int:
+    let (M,Ldata) = data
+    in if n_columns(M) = 0 then return 0 fi;
+    let start = elapsed_ms()
+    then () = grci_count[0] +:= 1
+    in if not (gamma*M).> then grci_time +:= elapsed_ms() - start; return 0 fi;
+    grci_count[1] +:= 1;
+    let (xL,lamL,w) = Ldata()
+    then pL = parameter(xL, lamL, w*gamma)
+    then sts = [int]:
+	 for qL in monomials(finalize(pL))
+	 do let us = for d in derived_factor_params0(qL)
+		     do if is_compact(d.real_form) then 1 else status(d,-1) fi
+		     od
+	    in if any(for u in us do u < 0 od) then -1
+	       elif all(for u in us do u > 0 od) then 1
+	       else 0
+	       fi
+	 od
+    then ans = if any(for s in sts do s < 0 od) then -1
+	       elif #sts > 0 and all(for s in sts do s > 0 od) then 1
+	       else 0
+	       fi
+    then () = if ans < 0 then grci_count[2] +:= 1
+	      elif ans > 0
+	      then grci_count[3] +:= 1;
+		   for q in monomials(finalize(p)) do let ignore = big_unitary_hash.umatch(q) in () od
+	      fi
+    in grci_time +:= elapsed_ms() - start; ans
+
+{real_ind_herm_flag (David, 12/04/26): nonunitarity of a face p to height HT by real induction.
+ M is a maximal real Levi at p.x from icp_lin_lines (nu in the span of the restricted roots of M),
+ so p = Ind_{MN}(pM) as standard modules, pM = real_restrict(p,M); q is a hermitian constituent of
+ finalize(pM). M_bound(x,lambda,HT,tau) = HTM: the largest height such that every (M cap K)-type of
+ parameter(x,lambda,0) restricted to M, of M-height <= HTM, has G-height <= HT. (G-height of an
+ (M cap K)-type t: two_rho_check(G) times the G-dominant d_lambda of t. M-height <= G-height, so
+ HTM <= HT.) If q is not unitary to HTM, the form on Ind(J(q)) is impure to G-height HT; if Ind(J(q))
+ and J(p) also have the same K-character to HT, then p is nonunitary to HT.
+ F4_s, 12/03/26 (whole FPP lists, not this hook): 903 of 2,880 nonunitary caught, none of 1,864 unitary.}
+set real_ind_herm_flag = false
+set rih_count = [int]: [0,0,0,0,0] {faces tried, Levi found, M_bound computed, q nonunitary to HTM, fired}
+set rih_branches = 0 {branch_std calls in M_bound}
+set rih_stored = [int]: [0,0] {stored K-character used, recomputed}
+set rih_terms = [int]: [0,0,0] {M-standards in character formulas on M: G-height <= HT, > HT; ms for the formulas}
+set rih_time = [int]: [0,0,0,0] {ms in: Levi search, Levi and M_bound, test of q on M, K-character comparison}
+set rih_hash = make_Param_hash() {parameter(x,lambda,0)}
+set rih_vals = [[(vec,int,int)]]: [] {for each entry of rih_hash: (tau, HT, HTM)}
+set rih_verbose = false {print each slow step (over 1 s)}
+set rih_clear() = void: rih_hash := make_Param_hash(); rih_vals := []
+set rih_string() = string:
+    "real_ind_herm: faces/Levi/M_bound/q nonunitary/fired " + rih_count.to_string +
+    " ms search " + rih_time[0].to_string + ", Levi " + rih_time[1].to_string +
+    ", M test " + rih_time[2].to_string + ", K-chars " + rih_time[3].to_string +
+    ", M_bound branchings " + rih_branches.to_string +
+    ", stored/recomputed K-chars " + rih_stored.to_string +
+    ", M terms kept/dropped/CF ms " + rih_terms.to_string
+
+{real_Levi_of_cwt(x,tau), remembered for the last x only (the FPP sweeps go x by x)}
+set rih_levi_x = KGB(SL(2,R),0)
+set rih_levis = [(vec,RealForm)]: []
+set rih_levi(KGBElt x, vec tau) = RealForm:
+    let () = if x != rih_levi_x then rih_levi_x := x; rih_levis := [] fi
+    then k = first(for (t,) in rih_levis do t = tau od)
+    in if k >= 0 then let (,M) = rih_levis[k] in M
+       else let (M,) = real_Levi_of_cwt(x,tau) in rih_levis #:= (tau,M); M
+       fi
+
+set heightG(RealForm G, KType t) = int: (G.two_rho_check*dominant(G, parameter(t).d_lambda))\1
+
+{M_bound starts its search at David's guess: if HT is the i-th next height of p0, then HTM is
+ often the i-th next height of p0M. One branching to that height settles HTM whenever some
+ (M cap K)-type there has G-height > HT (going down is free: truncate); otherwise go up through
+ the next heights of p0M. rih_nh_depth: how many next heights of p0 to look through for HT}
+set rih_nh_depth = 20
+set M_bound(KGBElt x, ratvec lambda, int HT, vec tau) = int:
+    let p0 = parameter(x,lambda,0*lambda), n = rih_hash.size()
+    then i = rih_hash.match(p0)
+    then () = if i = n then rih_vals #:= ([(vec,int,int)]: []) fi
+    then k = first(for (t,h,) in rih_vals[i] do t = tau and h = HT od)
+    in if k >= 0 then let (,,HTM) = rih_vals[i][k] in HTM
+       else let G = x.real_form, M = rih_levi(x,tau)
+	    then p0M = real_restrict(p0,M)
+	    then P = K_type_pol(p0M)
+	    then h0 = min(for c@t in P do height(t) od)
+	    then j = first(for h in next_heights(p0,rih_nh_depth) do h >= HT od)
+	    then nhM = if j < 0 then [int]: [] else next_heights(p0M,j+5) fi
+	    then h = if j >= 0 and j < #nhM then min(HT,nhM[j]) else min(HT,h0+4) fi
+	    then HTM = -1
+	    then () = while HTM < 0
+		      do let over = [int]: for c@t in branch_std(P,h)
+					   do if heightG(G,t) > HT then [height(t)] else [] fi
+					   od.##
+			 in rih_branches +:= 1;
+			    if #over > 0 then HTM := min(over) - 1
+			    elif h >= HT then HTM := HT
+			    else let m = first(for hm in nhM do hm > h od)
+				 in h := min(HT, if m >= 0 then nhM[m] else h + max(4, h - h0) fi)
+			    fi
+		      od
+	    in rih_count[2] +:= 1; rih_vals[i] #:= (tau,HT,HTM); HTM
+       fi
+
+{K-character of the real induction to G of P (a ParamPol on a real Levi of G)}
+set induce_K_char(ParamPol P, RealForm G) = KTypePol:
+    let R = G.null_K_module in for c@r in P do R +:= c*K_type_pol(real_induce_standard(r,G)) od; R
+
+{the same, keeping only the terms whose induced standard has G-height <= HT}
+set induce_K_char_to_ht(ParamPol P, RealForm G, int HT) = KTypePol:
+    let R = G.null_K_module
+    in for c@r in P
+       do let rG = real_induce_standard(r,G)
+	  in if height(rG) <= HT then rih_terms[0] +:= 1; R +:= c*K_type_pol(rG) else rih_terms[1] +:= 1 fi
+       od; R
+
+{the K-characters to HT stored by localFD_KHash_01 (x,lambda,HT version), which local_testK_hash
+ later compares against: rih_ktp_hash, valid for rih_ktp_key = (x,lambda,HT)}
+set rih_ktp_hash = make_KTypePol_hash()
+set rih_ktp_key = (KGB(SL(2,R),0), [0]/1, -2)
+set rih_ktp_set(KGBElt x, ratvec lambda, int HT, KTypePol_hash h) = void:
+    rih_ktp_key := (x,lambda,HT); rih_ktp_hash := h
+
+{p a parameter (final or not) with all terms of finalize(p) hermitian; KCF the K-character of
+ finalize(p) (any expansion in standard K-modules) correct to G-height HT. Whether some term of
+ finalize(p) is shown nonunitary to HT by real induction from M, a real Levi at p.x with p.nu in
+ the span of its restricted roots: then finalize(p) = real induction of PM = finalize(pM).
+ Some hermitian term q of PM fails to HTM = M_bound, so J(q) has an M cap K-type with a negative
+ part, of G-height <= HT. The character formula of PM on M to M-height HT contains every
+ M-standard whose induced standard has G-height <= HT; only those are induced. If the induced
+ K-character equals KCF to HT, the induced form (positive on all LKTs, as are the forms on the
+ terms of finalize(p)) is to HT the sum of the forms on the terms of finalize(p); so one of them
+ has a negative part. That uses the positivity on LKTs guaranteed by fewer_reducible_unitary_flag;
+ with that flag false, finalize(p) and PM must each be a single term (J(p) then carries the
+ induced form up to sign).}
+set rih_one(Param p, int HT, KTypePol KCF) = bool:
+    let G = p.real_form, t0 = elapsed_ms()
+    then lines = icp_lin_lines(p.x, p.nu)
+    then () = if #lines = 0 then rih_time[0] +:= elapsed_ms() - t0; return false fi
+    then tau = lines[0], ts = elapsed_ms()
+    then () = rih_time[0] +:= ts - t0
+    then M = rih_levi(p.x, tau)
+    then PM = finalize(real_restrict(p,M))
+    then qs = monomials(PM)
+    then () = if not all(for q in qs do is_hermitian(q) od)
+		 or not (fewer_reducible_unitary_flag or PM = 1*qs[0])
+	      then rih_time[1] +:= elapsed_ms() - ts; return false fi
+    then HTM = M_bound(p.x, p.lambda, HT, tau)
+    then t1 = elapsed_ms()
+    then () = rih_time[1] +:= t1 - ts; rih_count[1] +:= 1
+    then () = if rih_verbose and t1 - ts > 1000 then prints("RIH Levi/M_bound ms ",t1-ts," p ",p," M ",M," HT ",HT," HTM ",HTM) fi
+    then bad = any(for q in qs do height(q) <= HTM and not is_unitary_to_ht_big_SIMPLE(q, HTM) od)
+    then t2 = elapsed_ms()
+    then () = rih_time[2] +:= t2 - t1
+    then () = if rih_verbose and t2 - t1 > 1000 then prints("RIH M test ms ",t2-t1," PM ",PM," HTM ",HTM," bad ",bad) fi
+    then () = if not bad then return false fi
+    then () = rih_count[3] +:= 1
+    then CM = character_formula_to_ht(PM, HT)
+    then () = rih_terms[2] +:= elapsed_ms() - t2
+    then same = =(to_ht(induce_K_char_to_ht(CM, G, HT) - KCF, HT))
+    in rih_time[3] +:= elapsed_ms() - t2;
+       if rih_verbose and elapsed_ms() - t2 > 1000 then prints("RIH K-chars ms ",elapsed_ms()-t2," p ",p," HT ",HT) fi;
+       if same then rih_count[4] +:= 1; big_unitary_hash.numatch_height(herm_center(p), HT) fi;
+       same
+
+{whether some term of finalize(p) is shown nonunitary to HT by rih_one; m: index in the K-character
+ hash of localFD_KHash_01 of the K-character of finalize(p), recomputed if that hash is not for
+ (p.x,p.lambda,HT)}
+set rih_nonunitary(Param p, int HT, int m) = bool:
+    HT >= 0 and
+    (rih_count[0] +:= 1;
+     let P = finalize(p), (x0,l0,h0) = rih_ktp_key
+     then ps = monomials(P)
+     in all(for q in ps do is_hermitian(q) od) and (fewer_reducible_unitary_flag or P = 1*ps[0]) and
+	(let ok = h0 = HT and x0 = p.x and l0 = p.lambda and m >= 0 and m < rih_ktp_hash.size()
+	 in if ok then rih_stored[0] +:= 1; rih_one(p, HT, rih_ktp_hash.index(m))
+	    else rih_stored[1] +:= 1; rih_one(p, HT, K_type_pol(character_formula_to_ht(P, HT)))
+	    fi))
+
 set real_ind_vertex_status(Param q) = int:
     let q = herm_center(q) then i = real_ind_vertex_hash.lookup(q)
     in if i >= 0 then real_ind_vertex_vals[i]
@@ -6036,6 +6271,7 @@ set localFD_vertices_by_zero\
      The gate now asks whether finalization moves p0 to a strictly smaller x, which is
      exactly when there can be lower-x results to find; that is false only for parameters
      spherical on the identity component -- one lambda at x_open of E7_s, four for PSO(4,4).}
+    then grci = grci_data(x,lambda)
     then length = #(Lvd.list)
     then freq = max(length\10,1)
     {10/26/26: keeping faces that fail Dirac or FPP_def (recorded nonunitary, height -1) instead
@@ -6066,6 +6302,8 @@ set localFD_vertices_by_zero\
 	       elif real_ind_vertex_flag and
 		    any(for q in monomials(finalize(p)) do real_ind_vertex_status(q) < 0 od)
 	       then real_ind_vertex_caught +:= 1; []
+	       elif grci_face_status(p,v,grci) < 0
+	       then []
 	       elif FPP_def_flag and not FPP_def_test_wk_final(p)
 	       then []
 	       elif FD_wiggle_flag and any(for q in monomials(finalize(p)) do wiggle_status_all(q,-1)<0 od)
@@ -6093,6 +6331,7 @@ set localFD_1Dirac2_by_zero\
     	statsH = [int]:[], DMB_stats = [int]:[], DMB_statsH = [int]:[]
     then () = for (m,n) in Perm2.trans do trans_hash.match([m,n]) od
     then LF0 = localFD_vertices_by_zero(x,lambda,HT,Lvd)
+    then grci = grci_data(x,lambda)
     {then () = if time_verbose
 	      then prints("for LF0, time is ",print_time_string(elapsed_ms() - start))
 	      fi}
@@ -6218,6 +6457,8 @@ set localFD_1Dirac2_by_zero\
 			    do @bool: is_pos_on_LKTs(q)
 			    od))
 	       then ht_bound_note_LKT(p); []
+	       elif grci_face_status(p,nu,grci) < 0
+	       then []
 	       elif FPP_def_edge_flag and not FPP_def_test_wk_final(p)
 	       then []
 	       else [v]
@@ -6419,6 +6660,7 @@ set localFD_1Dirac2_by_zero_old\
 		      then Q:=QG; DiracBD:=bd
 		      fi
 	      fi
+    then grci = grci_data(x,lambda)
     then LF0 = [FaceVertsIndex]:
 	 for v@j in Lvd.list
 	 do let p = parameter(x,lambda,v)
@@ -6427,6 +6669,8 @@ set localFD_1Dirac2_by_zero_old\
 	       elif not (fewer_reducible_unitary_flag or all(for q in monomials(p)
 			    do @bool: is_pos_on_LKTs(q)
 			    od))
+	       then []
+	       elif grci_face_status(p,v,grci) < 0
 	       then []
 	       elif FPP_def_flag and not FPP_def_test_wk_final(p)
 	       then []
@@ -6497,6 +6741,8 @@ set localFD_1Dirac2_by_zero_old\
 	       elif not (fewer_reducible_unitary_flag or all(for q in monomials(p)
 			    do @bool: is_pos_on_LKTs(q)
 			    od))
+	       then []
+	       elif grci_face_status(p,nu,grci) < 0
 	       then []
 	       elif FPP_def_edge_flag and not FPP_def_test_wk_final(p)
 	       then []
@@ -6902,7 +7148,7 @@ set localFD_KHash_01 (KGBElt x, ratvec lambda, LocalVertexData Lvd, KTypePol_has
 {takes 0 and 1-diml local faces and adds K-char index to height HT}
 set localFD_KHash_01 (KGBElt x, ratvec lambda, LocalVertexData Lvd, int HT, KTypePol_hash ktp_hash,
 [[FaceVertsIndex]] LF) = [[FaceVertsKHash]]:
-    let () = edge_peel_reset(); charhash_clear()
+    let () = edge_peel_reset(); charhash_clear(); rih_ktp_set(x,lambda,HT,ktp_hash)
     then start = elapsed_ms(), startDBTcount = DBTcount
     then Q = (ratvec,ratvec ->rat): (ratvec v, ratvec w) rat: 0/1
     then DiracBestBD = 0/1
