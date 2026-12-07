@@ -126,6 +126,21 @@ set KL_induced(KLIData D) = ([int] {lengths of v}, [[vec]] {P[x][y] = p(y,x)}):
             od
        in (lens, P)
 
+{Frames. Atlas works with an L-parameter q in its dominant form (infinitesimal character dominant
+ for ALL roots of L): cross, tau, W_graph, KL_block, finalize. Here an L-parameter lives in a frame
+ g, a W_L-conjugate of its infinitesimal character dominant for the INTEGRAL roots of L only (for
+ integral q the frame is the dominant one). frame_elt(q) = u in W_L with u (dominant gamma) =
+ gamma(q); to_frame(q, g) = the parameter equivalent to q with infinitesimal character g.}
+set frame_elt(Param q) = WeylElt: let (u,) = from_dominant(q.root_datum, q.infinitesimal_character) in u
+set to_frame(Param q, ratvec g) = Param:
+    let d = dominant(q) then (u, gd) = from_dominant(q.root_datum, g)
+    then r = parameter(cross(u, d.x), u*d.lambda, u*d.nu)
+    in assert(gd = d.infinitesimal_character, "to_frame: not a W_L-conjugate");
+       assert(dominant(r) = d, "to_frame: not equivalent"); r
+{simple integral roots of q in its frame, in atlas's order (that of the dominant form's integrality datum)}
+set frame_simple_roots(Param q) = [vec]:
+    let u = frame_elt(q) in for a in integrality_datum(dominant(q)).simple_roots do u*a od
+
 {data from atlas: Levi L of a theta-stable parabolic, block of the L-parameter pL.
  Regular, possibly non-integral, infinitesimal character: the Coxeter group is W(gamma), the Weyl
  group of Rint = integrality_datum(R, gamma) for gamma = gamma_L + rho(u) ("the group G(gamma)").
@@ -133,9 +148,9 @@ set KL_induced(KLIData D) = ([int] {lengths of v}, [[vec]] {P[x][y] = p(y,x)}):
  integrality_datum(pL), the integral roots of L. The W-graph tau-invariants of pL index those roots.}
 set KLI_data(RootDatum R, RealForm L, Param pL, ratvec c) = KLIData: {L-module pL (x) C_c, c central for L}
     let gamma = pL.infinitesimal_character + c + R.rho - L.root_datum.rho
-    then Rint = integrality_datum(R, gamma), RLint = integrality_datum(pL)
-    then SL = for a in RLint.simple_roots do first(for b in Rint.simple_roots do b = a od) od
-    then (,graph) = W_graph(pL)
+    then Rint = integrality_datum(R, gamma)
+    then SL = for a in frame_simple_roots(pL) do first(for b in Rint.simple_roots do b = a od) od
+    then (,graph) = W_graph(dominant(pL))
     then tau = for (t,) in graph do for a in t do SL[a] od od
     then out = for (,o) in graph do o od
     then SG = for i: Rint.semisimple_rank do i od
@@ -148,7 +163,7 @@ set KLI_data(RootDatum R, RealForm L, Param pL) = KLIData: KLI_data(R, L, pL, nu
  Returns (total lengths l(v)+l_L(z), Q).}
 set KL_induced_std(KLIData D, Param pL, int sgnmode) = ([int],[[vec]]):
     let (,,,WL,tau,) = D then nz = #tau
-    then (B,,M,polys) = KL_block(pL)
+    then (B,,M,polys) = KL_block(dominant(pL))
     then lL = for b in B do length(b) od
     then PL(int a, int b) = vec: {u^(l(a)-l(b)) P^L(a,b)(u^2), signed}
          if a > b then LP_zero
@@ -262,7 +277,10 @@ set test_transitive(RootDatum R, [int] S1, KLIData D) = int:
  (the u-direction part of its tau-invariant).}
 {cross action w x q for w in the integral Weyl group of q (as an L-parameter), given by its matrix M
  on X^*; cross@(int,Param) indexes the simple roots of q.integrality_datum}
-set cross_W(mat M, Param q) = Param: cross(W_elt(q.integrality_datum, M), q)
+set cross_W(mat M, Param q) = Param:
+    let d = dominant(q), U = matrix(frame_elt(q))
+    then r = cross(W_elt(d.integrality_datum, U.inverse*M*U), d) {U^-1 M U acts in d's frame}
+    in to_frame(r, q.infinitesimal_character)
 
 set induced_composition_series_regular(KGBElt x, ratvec lamq, Param pE, ratvec c) = [(int,WeylElt,Param,[int])]:
     let R = x.root_datum then L = Levi(parabolic_by_wt(lamq, x))
@@ -274,13 +292,9 @@ set induced_composition_series_regular(KGBElt x, ratvec lamq, Param pE, ratvec c
     then (,gamma_b) = from_dominant(integrality_datum(L.root_datum, gamma_a), gamma_a)
     then pB = T_param(pE, gamma_b - rho_u - c)
     then D0 = KLI_data(R, L, pB, c) then (Rint2,SG,SL,WL0,tau,out) = D0 then nz = #tau
-    then (B,,,) = KL_block(pB)
+    then (B,,,) = KL_block(dominant(pB))
     {the block in the frame of pB (KL_block lists parameters with dominant infinitesimal character)}
-    then (ub, gB) = from_dominant(pB.root_datum, gamma_b - rho_u - c)
-    then Bb = let C = for b in B do parameter(cross(ub, b.x), ub*b.lambda, ub*b.nu) od
-                  {C is a permutation of B in pB's frame; reorder it to match B}
-              then CD = for c in C do dominant(c) od
-              in for b in B do let j = first(for d in CD do d = b od) in assert(j >= 0, "block frame: L-parameter not integral for L (not supported)"); C[j] od
+    then Bb = for b in B do to_frame(b, gamma_b - rho_u - c) od
     then v = {minimal representative of w^-1 W_L}
          let u = w.inverse, again = true
          in while again
@@ -310,8 +324,8 @@ set induced_composition_series_regular(KGBElt x, ratvec lamq, Param pE, ratvec c
        {placement of J(pE): v^-1 gamma_a = y0 gamma with y0 in W_L; its L-standards are moved by the
         cross action of y0, then translated to gamma_b}
        let y0 = v.inverse*w.inverse
-       in for cf@pz in character_formula(pE)
-       do let pt = dominant(T_param(cross_W(matrix(y0), pz), gamma_b - rho_u - c)) {B lists dominant forms}
+       in for cf@pz in character_formula(dominant(pE))
+       do let pt = dominant(T_param(cross_W(matrix(y0), to_frame(pz, pE.infinitesimal_character)), gamma_b - rho_u - c)) {B lists dominant forms}
           then z = first(for b in B do b = pt od)
           in assert(z >= 0, "translated L-standard not in base block");
              assert(cf.s_part = 0, "s-part in L character formula");
@@ -346,8 +360,8 @@ set tau_meets_walls(RootDatum R, RealForm L, Param p1, ratvec c, ratvec mu) = bo
     let rho_u = R.rho - L.root_datum.rho then nu = p1.infinitesimal_character + c + rho_u
     then Rint = integrality_datum(R, nu) then (wn,) = from_dominant(Rint, nu) {nu = wn * dominant}
     then mu0 = wn.inverse*mu
-    then RL = L.root_datum, Lint = integrality_datum(p1)
-    then tauL = for i in tau(p1) do Lint.simple_roots[i] od
+    then RL = L.root_datum, Lint = frame_simple_roots(p1)
+    then tauL = for i in tau(dominant(p1)) do Lint[i] od
     in any(for i: Rint.semisimple_rank
            do Rint.simple_coroots[i]*mu0 = 0 and
               (let beta = wn*Rint.simple_roots[i]
@@ -387,7 +401,7 @@ set induced_composition_series(KGBElt x, ratvec lamq, Param pE, ratvec c) = [(in
             then P1 = finalize(T_param(pE, gamma1 - rho_u - c))
             in assert(wl*gamma_a = gamma, "singular: w gamma_a");
                assert(#P1 = 1, "singular: lift of pE not a single final parameter");
-               ##(for (m,v,p1,) in induced_composition_series_regular(x, lamq, first_param(P1), c)
+               ##(for (m,v,p1,) in induced_composition_series_regular(x, lamq, to_frame(first_param(P1), gamma1 - rho_u - c), c)
                   do let (,mu) = from_dominant(integrality_datum(L.root_datum, v.inverse*gamma_a), v.inverse*gamma_a)
                      in if tau_meets_walls(R, L, p1, c, mu) then []
                         else let P = finalize(T_param(p1, mu - rho_u - c))
