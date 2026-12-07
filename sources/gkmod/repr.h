@@ -766,8 +766,8 @@ class Rep_table : public Rep_context
   // add a full block, assuming has trivial attitude
   void add_block_FA (const StandardReprMod& srm, TwoRankFlags integrality);
   void append_block_containing // maybe appends an item to |sub_blocks|
-    (const StandardReprMod& elt, size_t place_limit, unsigned int int_nr,
-     sl_list<sub_triple>& sub_blocks);
+    (const StandardReprMod& elt, unsigned int int_nr,
+     sl_list<sub_triple>& sub_blocks) const;
   void swallow_then_append_singleton // import and erase |subs|, then add |tail|
     (const sl_list<sub_triple>& subs, unsigned int int_nr,
      sl_list<blocks::common_block>&& tail);

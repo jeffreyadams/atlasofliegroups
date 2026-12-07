@@ -1528,13 +1528,10 @@ void Rep_table::add_block_FA
   auto& block = // reference to full block constructed here
     *singleton.emplace_back(common_context(*this,int_nr),srm); // build block
 
-  // record current boundary of "old" |place| values, before adding any
-  const size_t place_limit = place.size();
-
   sl_list<sub_triple> sub_blocks;
   for (BlockElt z=0; z<block.size(); ++z)
-    append_block_containing // defined below
-      (block.representative(z),place_limit,int_nr, sub_blocks);
+    // call a method defined below,
+    append_block_containing(block.representative(z),int_nr, sub_blocks);
 
   swallow_then_append_singleton // defined below
     (sub_blocks,int_nr, std::move(singleton));
@@ -1701,11 +1698,9 @@ void Rep_table::add_block_FA_below
   gen.block_below(srm); // generate Bruhat interval below |srm| into |pool|
 
   // traverse elements in new interval and collect known blocks containing any
-  const size_t place_limit = place.size(); // record this before the loop runs
   sl_list<sub_triple> sub_blocks;
   for (const StandardReprMod& elt : gen.listing()) // interval just generated
-    // call a method defined below:
-    append_block_containing(elt,place_limit,int_nr, sub_blocks);
+    append_block_containing(elt,int_nr, sub_blocks); // defined below
 
   // adopt elements from all |sub_blocks|, and extend |pool| if necessary
   const size_t limit = gen.listing().size(); // the generated Bruhat interval
@@ -1748,26 +1743,25 @@ void Rep_table::add_block_FA_below
 } // |Rep_table::add_block_FA_below|
 
 
-/* Ensure the reduced hash code of |elt| is known in |place|, but if that was
-   already the case, append block of |elt| to |sub_blocks| (unless it is already
-   on the list).
+/*
+  If |elt| is already known in |reduced_hash| and its block is not yet present
+  in |sub_blocks|, add an entry for it to |sub_blocks|
 */
 void Rep_table::append_block_containing
-  (const StandardReprMod& elt, size_t place_limit, unsigned int int_nr,
-   sl_list<sub_triple>& sub_blocks)
+  (const StandardReprMod& elt, unsigned int int_nr,
+   sl_list<sub_triple>& sub_blocks) const
 {
-  auto h = reduced_hash.match(Reduced_param::reduce_at_FA(*this,elt,int_nr));
-  if (h==place.size()) // block element has new reduced hash value
-    place.emplace_back(bl_it(),-1); // create slot; both fields filled later
-  else if (h<place_limit) // then a similar parameter was known
-  { // record block pointer and offset of |elt| from its buddy in |sub_blocks|
-    common_block* sub = &*place[h].first;
-    auto hit = [sub] (const sub_triple& tri)->bool { return tri.bp==sub; };
+  auto h = reduced_hash.find(Reduced_param::reduce_at_FA(*this,elt,int_nr));
+  if (h!=reduced_hash.empty) // then a similar parameter was already known
+  { // record the sub-block if new, and a |gamlam| shift to match the new block
+    const auto& slot = place[h]; // this slot will identify the sub-block
+    auto it = slot.first; // iterator in |block_list| acessing it
+    const common_block& sub = *it;
+    auto hit = [it] (const sub_triple& p)->bool { return p.bp==&*it; };
     if (std::none_of(sub_blocks.begin(),sub_blocks.end(),hit))
     { // now we must actually add a block to |sub_blocks|
-      StandardReprMod elt_image = elt; // need a variable
-      const auto& srm = sub->representative(place[h].second);
-      sub_blocks.emplace_back(sub,h,int_orth_shift(srm,elt_image,int_nr));
+      const auto& srm = sub.representative(place[h].second);
+      sub_blocks.emplace_back(&*it,h,int_orth_shift(srm,elt,int_nr));
     }
   }
 } // |Rep_table::append_block_containing|
@@ -1788,25 +1782,28 @@ void Rep_table::swallow_then_append_singleton
     BlockEltList embed; embed.reserve(sub_block.size()); // translation array
     for (BlockElt z=0; z<sub_block.size(); ++z)
     {
-      StandardReprMod rep = sub.bp->representative(z);
-      shift(sub.shift,rep); // apply initial shift to |rep|
-      const BlockElt z_rel = block.lookup(rep);
-      assert(z_rel!=UndefBlock); // our block is full, lookup should work
+      StandardReprMod rep = sub_block.representative(z);
+      shift(sub.shift,rep); // apply shift associated to sub-block of |rep|
+      const BlockElt z_rel = block.lookup(rep); // its location in our block
+      assert(z_rel!=UndefBlock); // since we added sub-block elements into block
       embed.push_back(z_rel); // record the number of the block element found
     }
 
-    block.swallow // incorporate the stored information for |sub_block|
+    block.swallow // incorporate into |block| stored information for |sub_block|
       (std::move(sub_block), sub.shift,embed, &KL_poly_hash,&poly_hash);
-    // now remove |sub|, and correct iterators in |place| that this invalidates
-    block_erase(place[sub.h].first);
-  }
 
-/* Only after the |block_erase| upheavals are past is linking in the new block
-   safe. Also, it can only go to the end of the list, so as to not invalidate
-   any iterators in the list
+    // remove |sub|, correcting invalidated iterators in |place|
+    block_erase(place[sub.h].first);
+  } // |for(sub:subs)|
+
+/*
+  Only after the |block_erase| upheavals are past, it has become safe to link in
+  the new block. Also, it can only go to the end of the list, so as to not
+  divorce any existing blocks from the iterators to them stored in |place|.
 */
   const auto new_block_it=block_list.end(); // this will point to new block
   block_list.splice(new_block_it,tail,tail.begin()); // link in |block| at end
+  assert(&*new_block_it==&block); // because of how |sl_list| iterators work
 
   // now make sure for all |elements| that |place| fields are set for new block
   for (BlockElt z=block.size(); z-->0; )
@@ -1817,12 +1814,15 @@ void Rep_table::swallow_then_append_singleton
 	gamlam.dot(root_datum().coroot(alpha)); // asserts it is integral
     }
 #endif
-    auto rp = Reduced_param::reduce_at_FA(*this,block.representative(z),int_nr);
-    auto h = reduced_hash.find(rp);
-    assert(h!=reduced_hash.empty);
-    // now set value of slot |place[h]| that was created earlier
-    place[h].first = new_block_it;
-    place[h].second = z;
+    auto h = reduced_hash.match // use moving version of |HashTable::match|
+      (Reduced_param::reduce_at_FA(*this,block.representative(z),int_nr));
+    if (h==place.size()) // then we have a fresh |Reduced_param| value
+      place.emplace_back(new_block_it,z); // point to our block and element
+    else
+    { // the |Reduced_param| already has a slot in |place|; redirect it
+      place[h].first = new_block_it;
+      place[h].second = z;
+    }
   }
 } // |Rep_table::swallow_blocks_and_append|
 
