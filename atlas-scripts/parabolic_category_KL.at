@@ -239,8 +239,9 @@ set test_transitive(RootDatum R, [int] S1, KLIData D) = int:
  character mu_v - rho(u), mu_v the l-dominant conjugate of v^-1 gamma_a. The base slice v = 1 sits
  at gamma_b = mu_1 (l-dominant, u-antidominant). J(pE) lies at v = minimal representative of
  w^-1 W_L, its L-standards translated to gamma_b - rho(u).
- Returns [(multiplicity, v, L-parameter p', tau)]: the irreducible quotient of U(g) (x)_q J(p'),
- p' at L-infinitesimal character mu_v - rho(u), and its tau-invariant (simple roots of G(gamma)).}
+ Returns [(multiplicity, v, L-parameter p', D)]: the irreducible quotient of U(g) (x)_q J(p'),
+ p' at L-infinitesimal character mu_v - rho(u), and D = {s simple in G(gamma): s v < v in W(gamma)^L}
+ (the u-direction part of its tau-invariant).}
 set induced_composition_series_regular(KGBElt x, ratvec lamq, Param pE, ratvec c) = [(int,WeylElt,Param,[int])]:
     let R = x.root_datum then L = Levi(parabolic_by_wt(lamq, x))
     then rho_u = R.rho - L.root_datum.rho
@@ -284,21 +285,45 @@ set induced_composition_series_regular(KGBElt x, ratvec lamq, Param pE, ratvec c
           do if m = 0 then []
              else let v = WL[k\nz], z = k%nz
                   then (,mu) = from_dominant(integrality_datum(L.root_datum, v.inverse*gamma_a), v.inverse*gamma_a)
-                  then tk = ##(for si: #SG
-                               do let (ty,j) = types[si][k\nz]
-                                  in if ty = 2 or (ty = 3 and any(for a in tau[z] do a = j od)) then [SG[si]] else [] fi
-                               od)
+                  then tk = ##(for si: #SG do let (ty,) = types[si][k\nz] in if ty = 2 then [SG[si]] else [] fi od)
                   in [(m, v, T_param(B[z], mu - rho_u - c), tk)]
              fi
           od)
+
+{translation of the irreducible J(p) to infinitesimal character target (in the closure of p's chamber),
+ as a sum of irreducibles: expand J(p) in standards, translate and finalize each, take composition series}
+set translate_irreducible(Param p, ratvec target) = ParamPol:
+    let P = p.real_form.null_module + for c@q in character_formula(p) do (c, q) od
+    then T = p.real_form.null_module
+    in for c@q in P do T +:= c*finalize(T_param(q, target)) od;
+       composition_series(T)
+
+{tau-invariant of the factor J = irreducible quotient of U(g) (x)_q (J(p') (x) C_c), q standard (u positive),
+ p' regular: with nu = gamma(p') + c + rho(u), and beta simple for the integral positive system making nu
+ dominant: if beta is not in L, beta is in tau iff beta is in u (beta > 0); if beta is in L (then
+ L-positive and simple for L's integral roots), beta is in tau iff it is in tau_L(p').
+ tau_meets_walls: does some such beta with <mu, beta^vee> = 0 lie in tau? (mu in the closure of nu's chamber)}
+set tau_meets_walls(RootDatum R, RealForm L, Param p1, ratvec c, ratvec mu) = bool:
+    let rho_u = R.rho - L.root_datum.rho then nu = p1.infinitesimal_character + c + rho_u
+    then Rint = integrality_datum(R, nu) then (wn,) = from_dominant(Rint, nu) {nu = wn * dominant}
+    then mu0 = wn.inverse*mu
+    then RL = L.root_datum, Lint = integrality_datum(p1)
+    then tauL = for i in tau(p1) do Lint.simple_roots[i] od
+    in any(for i: Rint.semisimple_rank
+           do Rint.simple_coroots[i]*mu0 = 0 and
+              (let beta = wn*Rint.simple_roots[i]
+               in if any(for a in RL.posroots do a = beta or a = -beta od)
+                  then any(for a in tauL do a = beta od)
+                  else is_posroot(R, beta) fi)
+           od)
 
 {Composition series of U(g) (x)_q J(pE), any (possibly singular) infinitesimal character.
  Singular gamma: gamma_a antidominant with singular simple roots J of G(gamma); gamma = w gamma_a with
  w longest in w W_J; gamma' = w(gamma_a - 2 rho(G(gamma))) is regular, gamma is in the closure of its
  chamber, and gamma' - rho(u) is L-dominant regular. Lift pE to pE' = T_param(pE, gamma' - rho(u))
  (translation to the wall takes J(pE') to J(pE)), compute at gamma', and translate each factor to the
- wall: it survives exactly when its tau-invariant misses J. A survivor's L-parameter, translated to its
- singular infinitesimal character, must finalize to a single parameter (asserted).
+ wall mu: it dies exactly when a wall of its chamber lies in its tau-invariant (tau_meets_walls);
+ a survivor's L-parameter, translated to mu - rho(u) - c, must be a single final parameter (asserted).
  Central shift c (in z(l)^*, any rational vector): the L-module is pE (x) C_c, formally (not a
  (l,L cap K)-module unless c is a character). All L-side work is done on pE at L-infinitesimal
  characters shifted by -c (the twist commutes with blocks, KL polynomials, translation); only gamma
@@ -323,13 +348,13 @@ set induced_composition_series(KGBElt x, ratvec lamq, Param pE, ratvec c) = [(in
             then P1 = finalize(T_param(pE, gamma1 - rho_u - c))
             in assert(wl*gamma_a = gamma, "singular: w gamma_a");
                assert(#P1 = 1, "singular: lift of pE not a single final parameter");
-               ##(for (m,v,p1,tk) in induced_composition_series_regular(x, lamq, first_param(P1), c)
-                  do if any(for s in tk do any(for j in J do j = s od) od) then []
-                     else let (,mu) = from_dominant(integrality_datum(L.root_datum, v.inverse*gamma_a), v.inverse*gamma_a)
-                          then P = finalize(T_param(p1, mu - rho_u - c))
-                          in assert(#P = 1, "singular: surviving factor translates to zero or a sum");
-                             [(m, v, first_param(P))]
-                     fi
+               ##(for (m,v,p1,) in induced_composition_series_regular(x, lamq, first_param(P1), c)
+                  do let (,mu) = from_dominant(integrality_datum(L.root_datum, v.inverse*gamma_a), v.inverse*gamma_a)
+                     in if tau_meets_walls(R, L, p1, c, mu) then []
+                        else let P = finalize(T_param(p1, mu - rho_u - c))
+                             in assert(#P = 1, "singular: surviving factor's L-parameter not a single final parameter");
+                                [(m, v, first_param(P))]
+                        fi
                   od)
        fi
 
