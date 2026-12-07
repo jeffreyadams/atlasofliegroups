@@ -52,11 +52,26 @@ set s_type(KLIData D, int si, int i) = (int,int):
     in if j >= 0 then (if length(w) > length(v) then 1 else 2 fi, j)
        else let beta = v.inverse*R.simple_roots[SG[si]]
             then t = first(for a in SL do R.simple_roots[a] = beta od)
-            in assert(t >= 0, "s_type: not a simple root of L"); (3, SL[t])
+            in if t >= 0 then (3, SL[t])
+               else assert(length(w) > length(v), "s_type: descent outside the list"); (1, -1) {ascent leaving a Bruhat ideal}
+               fi
        fi
 
 set n_KLI(KLIData D) = int: let (,,,WL,tau,) = D in #WL * #tau
 set idx(KLIData D, int i, int z) = int: let (,,,,tau,) = D in i*#tau + z
+
+{Bruhat interval [1,v] in the Weyl group of R: v = s_1...s_k reduced, [1,v] = union of s_i-translates}
+set Bruhat_lower(RootDatum R, WeylElt v) = [WeylElt]:
+    let word = [int]: [], u = v
+    in while length(u) > 0
+       do let s = first(for i: R.semisimple_rank do length(W_gen(R,i)*u) < length(u) od)
+          in word #:= s; u := W_gen(R,s)*u
+       od; {v = s_word[0] s_word[1] ...}
+       let S = [WeylElt]: [id_W(R)]
+       in for k: #word
+          do let si = W_gen(R, word[#word-1-k])
+             in for y in S do let z = si*y in if none(for a in S do a = z od) then S #:= z fi od
+          od; S
 
 {T_s on a module element E (list of Laurent polys indexed by basis)}
 set T_s(KLIData D, [[(int,int)]] types, int s, [vec] E) = [vec]:
@@ -64,7 +79,8 @@ set T_s(KLIData D, [[(int,int)]] types, int s, [vec] E) = [vec]:
     in for p@k in E
        do if not LP_is_zero(p)
           then let i = k \ nz, z = k % nz then (ty,j) = types[s][i]
-          in if ty = 1 then let a = idx(D,j,z) in Rs[a] := Rs[a] + LP_shift(p,1)
+          in if ty = 1 then assert(j >= 0, "T_s: ascent leaves the Bruhat ideal");
+                  let a = idx(D,j,z) in Rs[a] := Rs[a] + LP_shift(p,1)
              elif ty = 2 then Rs[k] := Rs[k] + LP_shift(p,2) - p;
                   let a = idx(D,j,z) in Rs[a] := Rs[a] + LP_shift(p,1)
              else let t = j
@@ -251,7 +267,7 @@ set induced_composition_series_regular(KGBElt x, ratvec lamq, Param pE, ratvec c
     then gamma_a = -d
     then (,gamma_b) = from_dominant(integrality_datum(L.root_datum, gamma_a), gamma_a)
     then pB = T_param(pE, gamma_b - rho_u - c)
-    then D = KLI_data(R, L, pB, c) then (Rint2,SG,SL,WL,tau,) = D then nz = #tau
+    then D0 = KLI_data(R, L, pB, c) then (Rint2,SG,SL,WL0,tau,out) = D0 then nz = #tau
     then (B,,,) = KL_block(pB)
     then v = {minimal representative of w^-1 W_L}
          let u = w.inverse, again = true
@@ -259,6 +275,10 @@ set induced_composition_series_regular(KGBElt x, ratvec lamq, Param pE, ratvec c
             do again := false;
                for t in SL do if not is_posroot(Rint, u*Rint.simple_roots[t]) then u := u*W_gen(Rint,t); again := true fi od
             od; u
+    {only the Bruhat interval [1,v] of W^L is needed: the standards at v have composition factors there}
+    then low = Bruhat_lower(Rint2, v)
+    then WL = ##(for y in WL0 do if any(for a in low do a = y od) then [y] else [] fi od)
+    then D = KLIData: (Rint2, SG, SL, WL, tau, out)
     then iv = first(for y in WL do y = v od)
     then (lens,Q) = KL_induced_std(D, pB, 0), n = #WL*nz
     {irr_x = sum_y A(y,x) std_y, A(y,x) = (-1)^(l(x)-l(y)) Q[x][y](1); invert: std_x = irr_x - sum_{y<x} A(y,x) std_y}
