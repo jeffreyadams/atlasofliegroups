@@ -251,13 +251,19 @@ set test_transitive(RootDatum R, [int] S1, KLIData D) = int:
  character (q = parabolic_by_wt(lamq, x), L its Levi).
  gamma = gamma_E + rho(u) (gamma_E = infinitesimal character of pE, L-dominant). With gamma_a the
  W(gamma)-antidominant conjugate of gamma and gamma = w gamma_a, the basis element (v,z) of the
- induced Hecke module is the standard U(g) (x)_q I(z) with z translated to L-infinitesimal
- character mu_v - rho(u), mu_v the l-dominant conjugate of v^-1 gamma_a. The base slice v = 1 sits
- at gamma_b = mu_1 (l-dominant, u-antidominant). J(pE) lies at v = minimal representative of
- w^-1 W_L, its L-standards translated to gamma_b - rho(u).
+ induced Hecke module is the standard U(g) (x)_q I(z') with z' = yv^-1 x z (cross action of L,
+ where v^-1 gamma_a = yv mu_v, yv in W_L, mu_v l-dominant) translated to L-infinitesimal
+ character mu_v - rho(u). The base slice v = 1 sits at gamma_b = mu_1 (l-dominant, u-antidominant).
+ J(pE) lies at v = minimal representative of w^-1 W_L, its L-standards translated to
+ gamma_b - rho(u) and moved by y0 x (v^-1 gamma_a = y0 gamma). Without the cross actions the
+ placement is wrong whenever they act nontrivially on the L-block (e.g. L = U(2,1)).
  Returns [(multiplicity, v, L-parameter p', D)]: the irreducible quotient of U(g) (x)_q J(p'),
  p' at L-infinitesimal character mu_v - rho(u), and D = {s simple in G(gamma): s v < v in W(gamma)^L}
  (the u-direction part of its tau-invariant).}
+{cross action w x q for w in the integral Weyl group of q (as an L-parameter), given by its matrix M
+ on X^*; cross@(int,Param) indexes the simple roots of q.integrality_datum}
+set cross_W(mat M, Param q) = Param: cross(W_elt(q.integrality_datum, M), q)
+
 set induced_composition_series_regular(KGBElt x, ratvec lamq, Param pE, ratvec c) = [(int,WeylElt,Param,[int])]:
     let R = x.root_datum then L = Levi(parabolic_by_wt(lamq, x))
     then rho_u = R.rho - L.root_datum.rho
@@ -269,6 +275,12 @@ set induced_composition_series_regular(KGBElt x, ratvec lamq, Param pE, ratvec c
     then pB = T_param(pE, gamma_b - rho_u - c)
     then D0 = KLI_data(R, L, pB, c) then (Rint2,SG,SL,WL0,tau,out) = D0 then nz = #tau
     then (B,,,) = KL_block(pB)
+    {the block in the frame of pB (KL_block lists parameters with dominant infinitesimal character)}
+    then (ub, gB) = from_dominant(pB.root_datum, gamma_b - rho_u - c)
+    then Bb = let C = for b in B do parameter(cross(ub, b.x), ub*b.lambda, ub*b.nu) od
+                  {C is a permutation of B in pB's frame; reorder it to match B}
+              then CD = for c in C do dominant(c) od
+              in for b in B do let j = first(for d in CD do d = b od) in assert(j >= 0, "block frame: L-parameter not integral for L (not supported)"); C[j] od
     then v = {minimal representative of w^-1 W_L}
          let u = w.inverse, again = true
          in while again
@@ -286,6 +298,8 @@ set induced_composition_series_regular(KGBElt x, ratvec lamq, Param pE, ratvec c
     then std = [vec]: []
     then M = null(n)
     in assert(gamma_b - rho_u - c = pB.infinitesimal_character, "base translation");
+       assert(all(for b in Bb do b.infinitesimal_character = gamma_b - rho_u - c od), "block frame: gamma");
+       assert(all(for b@i in Bb do dominant(b) = B[i] od), "block frame: parameters");
        assert(Rint.simple_roots = Rint2.simple_roots, "G(gamma) changed");
        assert(iv >= 0, "coset representative not found");
        for xx: n
@@ -293,8 +307,12 @@ set induced_composition_series_regular(KGBElt x, ratvec lamq, Param pE, ratvec c
           for y: xx do let a = A(y,xx) in if a != 0 then s := s - a*std[y] fi od;
           std #:= s
        od;
-       for cf@pz in character_formula(pE)
-       do let z = first(for b in B do b = T_param(pz, gamma_b - rho_u - c) od)
+       {placement of J(pE): v^-1 gamma_a = y0 gamma with y0 in W_L; its L-standards are moved by the
+        cross action of y0, then translated to gamma_b}
+       let y0 = v.inverse*w.inverse
+       in for cf@pz in character_formula(pE)
+       do let pt = dominant(T_param(cross_W(matrix(y0), pz), gamma_b - rho_u - c)) {B lists dominant forms}
+          then z = first(for b in B do b = pt od)
           in assert(z >= 0, "translated L-standard not in base block");
              assert(cf.s_part = 0, "s-part in L character formula");
              M := M + cf.int_part * std[iv*nz + z]
@@ -304,9 +322,10 @@ set induced_composition_series_regular(KGBElt x, ratvec lamq, Param pE, ratvec c
        in ##(for m@k in M
           do if m = 0 then []
              else let v = WL[k\nz], z = k%nz
-                  then (,mu) = from_dominant(integrality_datum(L.root_datum, v.inverse*gamma_a), v.inverse*gamma_a)
+                  then RLi = integrality_datum(L.root_datum, v.inverse*gamma_a)
+                  then (yv,mu) = from_dominant(RLi, v.inverse*gamma_a) {v^-1 gamma_a = yv mu}
                   then tk = ##(for si: #SG do let (ty,) = types[si][k\nz] in if ty = 2 then [SG[si]] else [] fi od)
-                  in [(m, v, T_param(B[z], mu - rho_u - c), tk)]
+                  in [(m, v, cross_W(matrix(yv.inverse), T_param(Bb[z], mu - rho_u - c)), tk)]
              fi
           od)
 
