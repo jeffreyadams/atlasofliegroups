@@ -621,8 +621,7 @@ BlockElt transformed_twisted
   rc.transform<false>(bm.w,rep);
 
   KGBElt x1 = kgb.twisted(rep.x(),delta);
-  RatWeight new_gl = delta*rep.gamma_lambda();
-  rep = StandardReprMod::build(rc,x1,new_gl);
+  rep = StandardReprMod::build(rc,x1,delta*rep.gamma_lambda());
 
   rc.transform<true>(bm.w,rep);
   rc.shift(-bm.shift,rep);
@@ -2408,7 +2407,7 @@ const WeightInvolution& ext_param::theta () const
 // restrict from extended group to |G|, remaining modulo shift |gamma|,|lambda|
 repr::StandardReprMod ext_param::restrict_mod() const
 {
-  return StandardReprMod::build(rc(),x(),gamma_lambda);
+  return StandardReprMod::build(rc(),x(),RatWeight(gamma_lambda));
 } // |restrict_mod|
 
 // restrict from extended group to |G|, which requires providing inf. character

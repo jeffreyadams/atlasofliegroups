@@ -842,7 +842,7 @@ common_block::common_block // full block constructor
 	  assert(new_z.x()==highest_x); // since we have a real reflection
 	  z_todo.push(new_z); // queue every new element, filter later
 	} // |for (w)|
-      } // |if (match)| |else|
+      } // |if (already known)| |else|
     }
     while (not z_todo.empty());
 
@@ -854,12 +854,12 @@ common_block::common_block // full block constructor
       ndebug_use(h);
       info.emplace_back(highest_x,y_count); // extend |info|; sets |length==0|
     }
-    assert(y_count==packet_row.size()); // we have taken into account the first packet
-  } // end of step 3
+    assert(y_count==packet_row.size()); // the first packet is taken into account
+  } // end of step 3: |srm_hash| and |info| have packet for most split involution
 
   // step 4: generate packets for successive involutions
   queue<BlockElt> packet_separators // involution packet boundaries
-    { size() }; // start with end point of first packet prepared in step 3
+    { size() }; // initialise to end point of first packet prepared in step 3
   BitMap x_seen(kgb.size()); // for |x| below |highest_x|, record encounters
   x_seen.insert(highest_x);
   BlockElt start=0; // starting |info| index of completed block elements we use
@@ -876,25 +876,26 @@ common_block::common_block // full block constructor
     const LL& base_packet = packets.front();
     // we shall hold on to this until end of body, and do |packets.pop()| there
 
+    const auto& first_row = // for first |x|, to find models for each |y| value
+      base_packet.front();
+
     const unsigned int nr_x = base_packet.size();
     const unsigned int nr_y = base_packet.front().size();
 
 #ifndef NDEBUG // check regularity of the previously constructed |base_packet|
     assert((packet_separators.front()-start)==nr_x*nr_y);
     {
-      const auto first_row = // use to find models for each |y| value
-	base_packet.front();
       const KGBElt first_y = y(start);
       auto z=start;
       for (const auto& row : base_packet)
       {
-	assert(kgb.inv_nr(x(z))==kgb.inv_nr(first_x));
+	assert(kgb.inv_nr(x(z))==kgb.inv_nr(first_x)); // each row at same inv
 	auto it = row.wcbegin(), f_it=first_row.wcbegin();
-	for (unsigned j=0; j<nr_y; ++j,++z,++it,++f_it)
+	for (unsigned j=0; j<nr_y; ++j,++z,++it,++f_it) // traverse a row
 	{
 	  assert(x(z)==row.front().x()); // |x|'s are constant in row, and match
 	  assert(y(z)==first_y+j);   //  the |y|s are consecutive
-	  assert(it->x()==x(z)); // |x| values from |base_packet| and |info| match
+	  assert(it->x()==x(z)); // |x| values from |base_packet| & |info| match
 	  assert(it->gamma_lambda()==f_it->gamma_lambda()); // alignment
 	}
       }
@@ -902,7 +903,7 @@ common_block::common_block // full block constructor
 #endif
 
     for (weyl::Generator s=0; s<our_rank; ++s)
-    { // generate new |StandardReprMod| valued from |base_packet| using |s| links
+    { // generate new |StandardReprMod| values from |base_packet| using |s| links
       std::vector<block_fields>& tab_s = data[s]; // we will store links here
       tab_s.resize(size()); // ensure enough slots for now
 
@@ -918,12 +919,11 @@ common_block::common_block // full block constructor
 
       { // if leading to a fresh involution, compute model values |crosses|
 	// respectively for |Cayleys|, both for their |gamma_lambda()| only
-	;
 	if (cross_new_involution)
-	  for (const auto& srm : base_packet.front())
+	  for (const auto& srm : first_row)
 	    crosses.push_back(ctxt.cross(s,srm));
 	else if (is_real)
-	  for (const auto& srm : base_packet.front())
+	  for (const auto& srm : first_row)
 	    if (ctxt.is_parity(s,srm)) // then do Cayley
 	    { // looking only for |y| values, so just one Cayley descent suffices
 	      auto sz = ctxt.down_Cayley(s,srm);
@@ -940,17 +940,16 @@ common_block::common_block // full block constructor
 	  LL new_packet;
 	  for (const auto& row : base_packet)
 	  {
-	    const KGBElt x =
-	      ctxt.cross(s,row.front()).x(); // this is all we use from |row|
+	    // we need |row| only to generate the constant |x| value for new row
+	    const KGBElt x = ctxt.cross(s,row.front()).x();
 	    x_seen.insert(x);
 	    auto& packet_row = *new_packet.emplace_back();
 
 	    KGBElt y = y_count; // start at first new |y| for each |x|
-	    for (const auto& srm : crosses)
+	    for (const auto& srm : crosses) // from which we use |gamlam| parts
 	    { // inside the loop |y| is also incremented
-	      const auto gamma_lambda = srm.gamma_lambda();
-	      auto &sz =
-		*packet_row.push_back(StandardReprMod::build(rc,x,gamma_lambda));
+	      auto &sz = *packet_row.push_back
+		(StandardReprMod::build(rc,x,RatWeight(srm.gamma_lambda())));
 	      const auto h = srm_hash.match(sz);
 	      assert (h==info.size()); // must be new; |z_pool| and |info| synced
 	      ndebug_use(h);
@@ -974,16 +973,16 @@ common_block::common_block // full block constructor
 	  }
 
 	cur = start; // back up for setting descent status
-	if (is_real) // in this case (only), status depends on |y|
+	if (is_real) // in this case (only), status depends on |y|, but not |x|
 	{ const auto parity = // supposing |y| says "parity", which type is it?
 	      is_type1 ? DescentStatus::RealTypeI : DescentStatus::RealTypeII
 	    , nonparity = DescentStatus::RealNonparity;
-	  for (const auto& row : base_packet) // actually |x| is irrelevant
+	  for (const auto& row : base_packet) // but |x| is irrelevant
 	    for (const auto& z : row)
 	      info[cur++].descent.set(s,
 				      ctxt.is_parity(s,z) ? parity : nonparity);
 	}
-	else
+	else // fill each row with a constant descent status depending on |x|
 	  for (unsigned i=0; i<nr_x; ++i)
 	  {
 	    auto stat = ctxt.status(s,x(cur));
@@ -1026,11 +1025,10 @@ common_block::common_block // full block constructor
 	    auto& packet_row = *new_packet.emplace_back();
 
 	    KGBElt y = y_count; // start at first new |y| for each |x|
-	    for (auto srm : Cayleys) // distinct new |y|s
+	    for (const auto& srm : Cayleys) // distinct new |y|s
 	    { // inside the loop |y| is also incremented
-	      const auto gamma_lambda = srm.gamma_lambda();
-	      auto& new_srm =
-		*packet_row.push_back(StandardReprMod::build(rc,x,gamma_lambda));
+	      auto& new_srm = *packet_row.push_back
+		(StandardReprMod::build(rc,x,RatWeight(srm.gamma_lambda())));
 	      const auto h = srm_hash.match(new_srm);
 	      assert (h==info.size()); // must be new; |z_pool| and |info| synced
 	      ndebug_use(h);
@@ -1082,7 +1080,7 @@ common_block::common_block // full block constructor
     packet_separators.pop();
   }
   while (not packet_separators.empty());
-  // end of step 4
+  // end of step 4: everything is generated, just need some wrapping up
 
   highest_x = last(x_seen); // to be sure; length need not increase with |x|
   highest_y = y_count-1; // set highest occurring |y| value, for |ysize|

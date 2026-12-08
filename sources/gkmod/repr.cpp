@@ -54,14 +54,11 @@ size_t StandardRepr::hashCode(size_t modulus) const
 StandardReprMod StandardReprMod::mod_reduce
   (const Rep_context& rc, const StandardRepr& sr)
 {
-  KGBElt x = sr.x();
-  auto gam_lam = sr.gamma() - rho(rc.root_datum()) - rc.lambda_rho(sr);
-  rc.involution_table().real_unique(rc.kgb().inv_nr(x),gam_lam);
-  return StandardReprMod(x,std::move(gam_lam));
+  return build(rc,sr.x(),sr.gamma() - rho(rc.root_datum()) - rc.lambda_rho(sr));
 }
 
 StandardReprMod StandardReprMod::build
-  (const Rep_context& rc, KGBElt x, RatWeight gam_lam)
+  (const Rep_context& rc, KGBElt x, RatWeight&& gam_lam)
 {
   rc.involution_table().real_unique(rc.kgb().inv_nr(x),gam_lam);
   return StandardReprMod(x,std::move(gam_lam)); // ctor normalizes |gam_lam|
@@ -2809,7 +2806,7 @@ StandardReprMod common_context::cross
   pos_neg &= i_tab.real_roots(kgb().inv_nr(z.x())); // only real roots for |z|
   gamma_lambda -= root_sum(full_datum,pos_neg); // correction for $\rho_r$'s
   subsys().simple_reflect(s,gamma_lambda.numerator()); // integrally simple
-  return StandardReprMod::build(rc(),new_x,gamma_lambda);
+  return StandardReprMod::build(rc(),new_x,std::move(gamma_lambda));
 }
 
 // whether integrally simple root |s|, supposed real, is parity for |z|
@@ -2843,7 +2840,7 @@ StandardReprMod common_context::down_Cayley
   real_flip ^= i_tab.real_roots(kgb().inv_nr(new_x));
   pos_neg &= real_flip; // posroots that change real status and map to negative
   gamma_lambda += root_sum(full_datum,pos_neg); // correction of $\rho_r$'s
-  return StandardReprMod::build(rc(),new_x,gamma_lambda);
+  return StandardReprMod::build(rc(),new_x,std::move(gamma_lambda));
 }
 
 StandardReprMod common_context::up_Cayley
@@ -2874,7 +2871,7 @@ StandardReprMod common_context::up_Cayley
   if ((eval+rho_r_corr)%2==0) // parity condition says it should be 1
     gamma_lambda += RatWeight(subsys().simple_root(s),2); // add half-alpha
 
-  return StandardReprMod::build(rc(),new_x,gamma_lambda);
+  return StandardReprMod::build(rc(),new_x,std::move(gamma_lambda));
 }
 
 

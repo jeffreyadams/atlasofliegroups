@@ -140,7 +140,7 @@ class StandardReprMod
   static StandardReprMod mod_reduce
     (const Rep_context& rc,const StandardRepr& sr);
   static StandardReprMod build
-    (const Rep_context& rc, KGBElt x, RatWeight gam_lam);
+    (const Rep_context& rc, KGBElt x, RatWeight&& gam_lam);
 
   KGBElt x() const { return x_part; }
   const RatWeight& gamma_lambda() const & { return gamlam; }
