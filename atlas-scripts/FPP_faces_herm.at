@@ -219,6 +219,10 @@ set_type
   , ((Param,int) -> int) numatch_height {add p known nonunitary to int to its hash table}
   , ((Param,[KType]) -> int) numatch_witness {add p known nonunitary, with witness K-types
     		       	 		      (as for nu_witnesses); also numatch_height(p,their height)}
+  , ([KType] -> [int]) K_type_indices {index of each K-type in the K_type_hash of its real form; added if new}
+  , (([Param],[int],[int],vec) -> ) nu_witnesses_by_index {(ps,ks,hts,v): v = records [n,c,t_1..t_c];
+    			       	    		      each is numatch_witness(ps[n], the K-types of index ks[t_m]
+						      in the K_type_hash, of heights hts[t_m]); for preload files}
   , (([Param],[int]) -> ) numatches_height {previous command done often}
   , (Param -> int) numatch {add p to its nuhash table}
   , ((Param,int) -> int) long_umatch {add p to ith uhash table}
@@ -1040,6 +1044,41 @@ set make_big_unitary_hash() = big_unitary_hash_table:
 	      od
 	 fi
 
+      {(ps,ks,hts,v), for loading witnesses: v lists records [n, c, t_1, ..., t_c]. Each record does
+       numatch_witness(ps[n],taus), taus = the K-types K_type_hashes[i].index(ks[t_m]), of heights hts[t_m],
+       where i is the real form of ps. Fast when every ps[n] is already entry n of nuhashes[i], as after
+       numatches_height(ps,..) on an empty nuhash: no Param hashing and no K-type hashing per record.}
+      then nu_wits_by_index([Param] ps, [int] ks, [int] hts, vec v) = void:
+      if #v = 0 then return () fi;
+      let i = add_real_form(ps[0].real_form)
+      then N = nuhashes[i].size()
+      then starts = [int]: let s = 0 in while s < #v do let s0 = s in s +:= v[s+1]+2; s0 od
+      in if not (nuhash_flag and all(for s in starts do let n = v[s] in n < N and nuhashes[i].index(n) = ps[n] od))
+	 then for s in starts
+	      do let p = ps[v[s]], ts = v[s+2:s+2+v[s+1]]
+		 in if #ts = 0 then numatch_height(p,-1); ()
+		    else let n = numatch_height(p, min(for t in ts do hts[t] od))
+			 in if n >= 0 then set_nu_wits(i,n,for t in ts do K_type_hashes[i].index(ks[t]) od) fi
+		    fi
+	      od
+	 else let nh = nu_heights[i], w = nu_wits[i] {release both first, or nh[n]:=, w[n]:= copy the lists}
+	      then () = nu_heights[i] := null(0); nu_wits[i] := ([[int]]: [])
+	      in for s in starts
+		 do let n = v[s], ts = v[s+2:s+2+v[s+1]]
+		    in if #ts > 0
+		       then let h = min(for t in ts do hts[t] od)
+			    then new = (for t in ts if hts[t] = h do ks[t] fi od).sort_u
+			    then old = if n < #w then w[n] else [int]: [] fi
+			    then nw = if #old = 0 then new
+				      else let h0 = height(K_type_hashes[i].index(old[0]))
+					   in if h < h0 then new elif h = h0 then (old##new).sort_u else old fi
+				      fi
+			    in if h >= 0 and (nh[n] > h or nh[n] < 0) then nh[n] := h fi; {as numatch_height}
+			       if nw != old then while #w <= n do w #:= ([int]: []) od; w[n] := nw fi {as set_nu_wits}
+		       fi
+		 od; nu_heights[i] := nh; nu_wits[i] := w
+	 fi
+
       {witness lines for real form i: pname(n) is the expression for the nth entry of nuhashes[i]}
       then write_nu_wits(int i, string Gname, (int->string) pname) = void:
       for ks@n in nu_wits[i]
@@ -1372,6 +1411,10 @@ set make_big_unitary_hash() = big_unitary_hash_table:
       else let n = numatch_height(p, min(for tau in taus do height(tau) od))
       	   in if n >= 0 then set_nu_wits(add_real_form(p.real_form),n,taus) fi; n
       fi
+    , ([KType] -> [int]): {K_type_indices} ([KType] ks):
+      for k in ks do let (,m) = add_K_type(k) in m od
+    , (([Param],[int],[int],vec) -> ): {nu_witnesses_by_index} ([Param] ps, [int] ks, [int] hts, vec v):
+      nu_wits_by_index(ps,ks,hts,v)
     , (([Param],[int]) -> ): {numatches_height} ([Param] ps, [int] HTs):
       numatches_height(ps,HTs)
     , (Param -> int): {numatch} (Param p):

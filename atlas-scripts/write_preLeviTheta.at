@@ -44,13 +44,10 @@ set write_preload_helpers() = void:
     prints("    in for i:#v\w do K_type(KGB(G,v[i*w]),v[i*w+1:(i+1)*w]) od");
     prints("set preload_u(RealForm G, int j, vec v) = void:");
     prints("    for p in preload_params(G,v) do big_unitary_hash.long_match(p,j) od");
-    prints("{v: records [n, #taus, indices in ks of the witnesses of ps[n]]}");
-    prints("set preload_wits([Param] ps, [KType] ks, vec v) = void:");
-    prints("    let i = 0");
-    prints("    in while i < #v");
-    prints("       do let c = v[i+1]");
-    prints("          in big_unitary_hash.numatch_witness(ps[v[i]],for k in v[i+2:i+2+c] do ks[k] od); i +:= c+2");
-    prints("       od")
+    prints("{v: records [n, #taus, indices t in the K-type table of the witnesses of ps[n]];");
+    prints(" ks[t] = index of table entry t in big_unitary_hash's K_type_hash, hts[t] its height}");
+    prints("set preload_wits([Param] ps, [int] ks, [int] hts, vec v) = void:");
+    prints("    big_unitary_hash.nu_witnesses_by_index(ps,ks,hts,v)")
 
 {one real form: grow, then long_match each known unitary Param, then finishxmap}
 set write_preLeviTheta(RealForm G) = void:
@@ -96,9 +93,11 @@ set write_preLeviTheta_nu(RealForm G) = void:
 	       then write_preload_list("tempKs","KType","preload_K_types",
 	       	    	for c:(ktab.size()+preload_batch-1)\preload_batch
 	       	    	do ##ktab.list()[c*preload_batch:min(ktab.size(),(c+1)*preload_batch)] od);
+		    prints("set tempKidx = big_unitary_hash.K_type_indices(tempKs)");
+		    prints("set tempKhts = for k in tempKs do height(k) od");
 		    for c:(#recs+preload_batch-1)\preload_batch
 		    do let v = ##recs[c*preload_batch:min(#recs,(c+1)*preload_batch)]
-		       in if #v > 0 then prints("void: preload_wits(tempnuParams,tempKs,vec:",v,")") fi
+		       in if #v > 0 then prints("void: preload_wits(tempnuParams,tempKidx,tempKhts,vec:",v,")") fi
 		    od
 	       fi
        fi
