@@ -1,0 +1,80 @@
+<jantzen_standard_conj.at {for jantzen_sum_KL, jsc_prim, jsc_levi_js}
+
+{Irreducibility criterion for Ind_P(pi_M), P = MN a real parabolic, pi_M irreducible (Claude, 12/08/26).
+ See ../jantzen_standard_conj.pdf, last section.
+
+ Deform pi_M by e^{t delta}, delta in a_M^* regular and P-dominant. The intertwining map
+ Ind_P -> Ind_{P-bar} is natural in pi_M, so (unnormalized) Jantzen sums are additive:
+ with pi_M = sum_z c_z I_M(z),
+   S = sum_z c_z sum_alpha sign<nu_z, alpha> Ind_{L_alpha} J_{L_alpha}(I_{L_alpha}(z)),
+ alpha over the reduced restricted roots of A_z occurring in n with <nu_z,alpha> != 0.
+ Roots with <nu_z,alpha> < 0 give minus the Jantzen sum because A(-s)A(s) is a scalar.
+ Then S = J(Ind pi_M) + k0 [Ind pi_M] for an integer k0, so
+   Ind_P(pi_M) is irreducible  iff  S is an integer multiple of [Ind_P(pi_M)].
+
+ M is given as the Levi of the roots beta with beta*h = 0, h = v - theta^t v (so h is in a_M),
+ at x = x_open; n = roots with beta*h > 0.}
+
+set jp_levi(KGBElt x, vec h) = RealForm:
+    let R = x.root_datum then (M,) = real_Levi_of_posroots(x, for b@i in R.posroots if b*h = 0 do i fi od) in M
+
+{S for one G-standard pz (a real induction of an M-standard), with direction h}
+set jp_S_std(Param pz, vec h) = ParamPol:
+    let G = pz.real_form, R = pz.root_datum, th = pz.x.involution, S = null_module(pz.real_form)
+    then dirs = [vec]: [], sgn = [rat]: []
+    then () = for b in R.roots
+              do let r = b - th*b
+                 in if r != null(#r) and b*h > 0 {b in n}
+                    then let d = jsc_prim(r)
+                         in if none(for e in dirs do e = d od) then dirs #:= d; sgn #:= coroot(R,b)*pz.nu fi
+                    fi
+              od
+    in for d@k in dirs
+       do let s = sgn[k] {sign of <nu,b^vee> for a root b of n in this direction}
+          in if s != 0
+             then let (L,) = real_Levi_of_posroots(pz.x, jsc_levi_js(pz, d))
+                  in for c@q in finalize(real_restrict(pz, L))
+                     do S := S + (if s > 0 then 1 else -1 fi)*c.int_part*real_induce_standard(jantzen_sum_KL(q), G) od
+             fi
+       od; S
+
+set jp_is_multiple(ParamPol S, ParamPol I) = bool:
+    if #S = 0 then true elif #I = 0 then false
+    else let (c0,p0) = first_term(I) then k = S[p0].int_part \ c0.int_part in S = k*I fi
+
+set jp_den = int: 1
+set jp_test(RealForm G, vec v, int a) = void:
+    let x = G.x_open, n = 0, nred = 0, bad = 0
+    then h = v - ^(x.involution)*v
+    then M = jp_levi(x, h)
+    in if M.semisimple_rank < G.semisimple_rank and h != null(#h)
+       then for w in box(G.rank, a)
+            do let gamma = G.rho + w/jp_den
+               in if all(for c in G.poscoroots do c*gamma != 0 od)
+                  then for pM in all_parameters_gamma(M, gamma)
+                       do if is_final(pM)
+                          then let I = real_induce_standard(character_formula(pM), G)
+                               then cs = composition_series(I)
+                               then irr = #cs = 1 and (let (c,) = first_term(cs) in c.int_part = 1)
+                               then S = null_module(G)
+                               then () = for c@z in character_formula(pM) do S := S + c.int_part*jp_S_std(real_induce_standard(z, G), h) od
+                               then crit = jp_is_multiple(S, I)
+                               in n +:= 1; if not irr then nred +:= 1 fi;
+                                  if crit != irr then bad +:= 1;
+                                     if bad <= 3 then prints("  MISMATCH pM=", pM, " irreducible ", irr, " criterion ", crit) fi
+                                  fi
+                          fi
+                       od
+                  fi
+            od;
+            prints("@@ ", G, " M=", M, " h=", h, ": ", n, " pi_M, ", nred, " reducible inductions, ", bad, " mismatches")
+       fi
+
+{all h = v - theta^t v for v in box(rank,1), distinct Levis by root set}
+set jp_all(RealForm G, int a) = void:
+    let x = G.x_open, seen = [[int]]: []
+    in for v in box(G.rank, 1)
+       do let h = v - ^(x.involution)*v then js = for b@i in G.posroots if b*h = 0 do i fi od
+          in if h != null(#h) and none(for s in seen do s = js od) and #js < #G.posroots
+             then seen #:= js; jp_test(G, v, a) fi
+       od
