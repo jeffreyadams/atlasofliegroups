@@ -1,6 +1,8 @@
 <basic.at
 <kl.at       { for |character_formula@Param| (cached partial KL computation) }
 <L_packet.at { for |L_packet@Param| }
+<induction.at { for |is_one_dimensional@Param| }
+<K_type_formula.at { for |character_formula_one_dimensional| (Zuckerman) }
 
 { Faster algorithms for stable virtual characters.
 
@@ -26,7 +28,61 @@
                            such that sum c_i J(irr_i) is stable
     stable_sums_new_irr(irr) the same, as a list of ParamPols of irreducibles
     print_stable_sums_new(irr)
+    stable_sums_fast(irr)  same as stable_sums_new, faster for long
+                           character formulas (see the end of the file)
 }
+
+{ ------------------------------------------------------------------- }
+{ character formula of a one-dimensional representation, without KLV
+  polynomials: Zuckerman's formula, with the signs computed from Vogan's
+  formula for the length (Irreducible characters of semisimple Lie groups I,
+  p.92): for p in the block,
+     2*length(p) = N(theta_x) + constant,
+     N(theta) = #{alpha>0 : theta alpha<0} + dim ker(theta+1).
+  Normalized so that the term trivial(G) itself has coefficient +1.
+  (character_formula_trivial in K_type_formula.at calls length@Param, which
+  builds a partial block for every term and is very slow.)
+  Checked equal to character_formula for the trivial of Sp(4,R), Sp(10,R),
+  GL(3,R), E6_s, E7_s (E7_s: 4.1s here, 7.9s for KLV). }
+set N_vogan (RootDatum rd, mat theta) = int:
+( count(for a in posroots(rd) do not is_posroot(rd,theta*a) od)
++ n_columns(kernel(theta+id_mat(n_rows(theta))))
+)
+
+set character_formula_trivial_vogan (RealForm G) = ParamPol:
+  let rd=G.root_datum, B=block(G,dual_quasisplit_form(G))
+  then Ns=for :#KGB(G) do -1 od { N_vogan(theta_x), indexed by #x }
+  , terms=[(int,Param)]:[], top=trivial(G)
+  then N_top=N_vogan(rd,top.x.involution)
+  in
+  for i:#B
+  do let (x,y)=element(B,i) in
+    if =torus_factor(y)
+    then let k=#x in
+      if Ns[k]<0 then Ns[k]:=N_vogan(rd,x.involution) fi;
+      let d=Ns[k]-N_top in
+      assert(d%2=0,"odd length difference");
+      terms#:=((-1)^(d\2),parameter(x,y))
+    fi
+  od;
+  G.null_module+for (c,p) in terms do (Split:c,p) od
+
+{ same as character_formula_one_dimensional (K_type_formula.at), using
+  character_formula_trivial_vogan }
+set character_formula_one_dimensional_vogan (Param p) = ParamPol:
+  assert(dimension(p)=1,"p is not one-dimensional");
+  let G=p.real_form then
+  v=ratvec_as_vec(lambda(p)-rho(G)) then
+  w=(1+involution(x(p)))*lie_coradical_part(G,v)/2 then
+  cf=character_formula_trivial_vogan(G) in
+  sum(G,for c@q in cf
+        do c*parameter(x(q),lambda(q)+w+(1-involution(x(q)))*v/2,nu(q)) od)
+
+{ character formula: Zuckerman/Vogan for one-dimensional p, KLV otherwise }
+set character_formula_fast (Param p) = ParamPol:
+  if is_one_dimensional(p) then character_formula_one_dimensional_vogan(p)
+  else character_formula(p)
+  fi
 
 { ------------------------------------------------------------------- }
 { testing stability }
@@ -113,3 +169,46 @@ set print_stable_sums_new ([Param] irr) = void:
   prints("number of irreducibles: ", #irr);
   prints("dimension of space of stable sums: ", #sums);
   for P@i in sums do prints("Stable sum #",i,": ",P) od
+
+{ ------------------------------------------------------------------- }
+{ faster variant of stable_sums_new for long character formulas
+
+  stable_sums_new keeps a ParamPol |seen| of the L-packets already treated;
+  adding each L-packet to it costs time growing with the size of |seen|, which
+  dominates for parameters high in a large block (E7: 22s vs 8s for the
+  character formula of the trivial representation).
+  Here U = sum of all monomials of the character formulas is built once, and an
+  L-packet L is treated exactly once: at its first member (in the sorted order
+  of L) that occurs in U. No growing structure is needed; the cost is one call
+  of L_packet per term of U. Same result as stable_sums_new (rows may differ
+  by a change of Z-basis).
+}
+set stable_sums_fast ([Param] irr) = (mat,[Param]):
+  let k=#irr in
+  if =k then (null(0,0),irr) else
+  let G=irr[0].real_form
+  then cfs=[ParamPol]: for p in irr do character_formula_fast(p) od
+  then U=G.null_module+##for P in cfs do monomials(P) od
+  then K=id_mat(k)
+  then coefficients (Param q) = vec: for P in cfs do int_part(P[q]) od
+  in
+  for @q in U
+  do if >n_columns(K)
+     then let L=L_packet(q) then j=first(#L,(int i)bool: !=U[L[i]]) in
+        if L[j]=q
+        then let v0=coefficients(L[0]) in
+           for l in L
+           do let w=(coefficients(l)-v0)*K in
+              if !=w then K:=K*kernel(^(mat:[w])) fi
+           od
+        fi
+     fi
+  od; (^K,irr)
+  fi
+
+{ same result, as a list of sums of irreducibles }
+set stable_sums_fast_irr ([Param] irr) = [ParamPol]:
+  let (M,)=stable_sums_fast(irr) in
+  for row in rows(M)
+  do irr[0].real_form.null_module + for c@i in row do (c,irr[i]) od
+  od
