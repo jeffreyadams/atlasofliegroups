@@ -1524,9 +1524,9 @@ void Rep_table::add_block_FA // this creates a full block
 #endif
 
   unsigned int int_nr = ic.record_integrality(integrality);
-  sl_list<common_block> singleton; // we must use this temporary singleton
-  auto& block = // reference to full block constructed here
-    *singleton.emplace_back(common_context(*this,int_nr),srm); // build block
+  std::list<common_block> singleton; // node to be spliced into |block_list|
+  singleton.emplace_back(common_context(*this,int_nr),srm); // build block
+  auto& block = singleton.back(); // reference to full block constructed here
 
   sl_list<sub_pair> sub_blocks;
   for (BlockElt z=0; z<block.size(); ++z)
@@ -1692,7 +1692,7 @@ std::vector<StandardReprMod> Rep_table::Bruhat_below
 */
 struct sub_pair {
   // type of iterators stored as first component in |Rep_table::place| entries:
-  using block_iter = sl_list<blocks::common_block>::iterator;
+  using block_iter = std::list<blocks::common_block>::iterator;
   const std::pair<block_iter, BlockElt>* addr; // address of a |place| slot
   RatWeight shift; // a translation to be applied to stored |gamlam| values
   sub_pair(const std::pair<block_iter, BlockElt>& slot, RatWeight&& shift)
@@ -1724,9 +1724,9 @@ void Rep_table::add_block_FA_below
       gen.match(rep); // if new, add it to |pool|, beyond the |limit| marker
     }
   }
-  sl_list<common_block> temp; // must use temporary singleton
-  auto& block = // reference to the |common_block| constructed here
-    *temp.emplace_back(ctxt,gen.listing()); // construct partial block
+  std::list<common_block> singleton; // node to be spliced into |block_list|
+  singleton.emplace_back(ctxt,gen.listing()); // construct partial block
+  auto& block = singleton.back(); // reference to full block constructed here
 
   // transfer Bruhat information present in |gen| into |block|
   *subset=BitMap(block.size()); // this bitmap will be exported via |subset|
@@ -1751,7 +1751,7 @@ void Rep_table::add_block_FA_below
   // a remainder of Hasse diagram will be imported from swallowed sub-blocks
 
   swallow_then_append_singleton // defined below
-    (sub_blocks,int_nr, std::move(temp));
+    (sub_blocks,int_nr, std::move(singleton));
 } // |Rep_table::add_block_FA_below|
 
 
@@ -1782,7 +1782,7 @@ void Rep_table::append_block_containing
 // |this->block_list|, and extend |place| table for any new block elements
 void Rep_table::swallow_then_append_singleton
   (const sl_list<sub_pair>& subs, unsigned int int_nr,
-   sl_list<common_block>&& tail)
+   std::list<common_block>&& tail)
 {
   assert(tail.size()==1);
   common_block& block = tail.front();
@@ -1805,7 +1805,7 @@ void Rep_table::swallow_then_append_singleton
     block.swallow // incorporate into |block| stored information for |sub_block|
       (std::move(sub_block), sub.shift,embed, &KL_poly_hash,&poly_hash);
 
-    block_erase(it); // remove |sub|, correcting invalidated iterators in |place|
+    block_list.erase(it); // remove |sub|
   } // |for(sub:subs)|
 
 /*
@@ -1813,9 +1813,9 @@ void Rep_table::swallow_then_append_singleton
   the new block. Also, it can only go to the end of the list, so as to not
   divorce any existing blocks from the iterators to them stored in |place|.
 */
-  const auto new_block_it=block_list.end(); // this will point to new block
-  block_list.splice(new_block_it,tail,tail.begin()); // link in |block| at end
-  assert(&*new_block_it==&block); // because of how |sl_list| iterators work
+  const auto new_block_it=tail.begin(); // points to new block, and continues to
+  block_list.splice(block_list.end(),std::move(tail)); // link in |block| at end
+  assert(&*new_block_it==&block); // the node with |block| has remained in place
 
   // now make sure for all |elements| that |place| fields are set for new block
   for (BlockElt z=block.size(); z-->0; )
@@ -1837,50 +1837,6 @@ void Rep_table::swallow_then_append_singleton
     }
   }
 } // |Rep_table::swallow_blocks_and_append|
-
-// erase node in |block_list| after |pos|, avoiding dangling iterators in |place|
-void Rep_table::block_erase (bl_it pos)
-{ /* since |sl_list<..>| iterators are attached to node in the list preceding the
-     one where dereferencing the iterator will lead, erasing at |pos| will
-     invalidate iterators accessing the next node (if any), which can be found
-     from elements in the block of that next node; their iterators must be
-     replaced by |pos|, which itself remains a valid iterator after erasure.
-   */
-  assert (not block_list.at_end(pos));
-/*
-  The following code is necessary only because iterators that allow erasure of
-  a singly linked list node do not invalidate themselves, but rather the next
-  iterator. We must therefore manually correct all copies of the invalidated
-  iterator, replacing them by the still valid previous iterator. All this would
-  not be necessary if |block_list| had been a (doubly linked) |std::list|, for
-  whiich |erase| invalidates the iterator used itself, and no other iterators.
-*/
-  const auto next_pos = std::next(pos); // this iterator will become invalid
-  if (not block_list.at_end(next_pos))
-#if 1 // code used to be disabled, but was rewritten to show that we can do it
-  { // then make sure in |place| instances of |next_pos| are replaced by |pos|
-    const auto& block = *next_pos; // its elements would link to |next_pos|
-    auto srm = block.representative(0);
-    auto integrality = weyl::FA_walls_integral_subset(rd,srm.gamma_lambda());
-    locator loc = ic.FA_locator(ic.record_integrality(integrality));
-    auto h = reduced_hash.find(Reduced_param::reduce(*this,srm,loc));
-    assert(h<place.size()); // all elements in |block_list| must have |place|
-    if (place[h].first==next_pos) // could be false if |block| was swallowed
-      for (BlockElt z=0; z<block.size(); ++z)
-      {
-	srm = block.representative(z);
-	h = reduced_hash.find(Reduced_param::reduce(*this,srm,loc));
-	assert(h<place.size());
-	place[h].first=pos; // replace iterator that is about to be invalidated
-      }
-  }
-#else // mush less efficiently, run over all interators in |place|
-    for (auto& entry : place)
-      if (entry.first==next_pos)
-	entry.first=pos;
-#endif
-  block_list.erase(pos);
-} // |Rep_table::block_erase|
 
 blocks::common_block& Rep_table::lookup_full_block
   (const StandardRepr& sr,BlockElt& which, block_modifier& bm)

@@ -12,6 +12,8 @@
 #define REPR_H
 
 #include <iostream>
+#include <vector>
+#include <list>
 
 #include "Atlas.h"
 
@@ -133,7 +135,8 @@ class StandardReprMod
     : x_part(x_part), gamlam(std::move(gl.normalize())) {}
 
  public:
-  // the raw constructor is always called through one of these two pseudo constructors:
+// the raw constructor is always called through one of two pseudo constructors,
+// which, having access to |rc|, ensure unique representative choice |gamlam|:
   static StandardReprMod mod_reduce
     (const Rep_context& rc,const StandardRepr& sr);
   static StandardReprMod build
@@ -661,9 +664,9 @@ class Rep_table : public Rep_context
   IntPolEntry::Pooltype poly_pool;
   ext_KL_hash_Table poly_hash;
 
-  sl_list<blocks::common_block> block_list;
+  std::list<blocks::common_block> block_list;
 
-  using bl_it = sl_list<blocks::common_block>::iterator;
+  using bl_it = std::list<blocks::common_block>::iterator;
   std::vector<std::pair<bl_it, BlockElt> > place; // parallel to |reduced_pool|
 
   using KTF_entry = std::pair<level,K_repr::KT_pol>;
@@ -764,15 +767,14 @@ class Rep_table : public Rep_context
 
  private:
   class Bruhat_generator; // helper class: internal |add_block_below| recursion
-  void block_erase (bl_it pos); // erase from |block_list| in safe manner
   // add a full block, assuming has trivial attitude
   void add_block_FA (const StandardReprMod& srm, TwoRankFlags integrality);
   void append_block_containing // maybe appends an item to |sub_blocks|
     (const StandardReprMod& elt, unsigned int int_nr,
      sl_list<sub_pair>& sub_blocks) const;
   void swallow_then_append_singleton // import and erase |subs|, then add |tail|
-    (const sl_list<sub_pair>& subs, unsigned int int_nr,
-     sl_list<blocks::common_block>&& tail);
+  (const sl_list<sub_pair>& subs, unsigned int int_nr,
+   std::list<blocks::common_block>&& tail);
 }; // |Rep_table|
 
 
