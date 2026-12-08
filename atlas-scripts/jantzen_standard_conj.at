@@ -1,0 +1,163 @@
+<jantzen.at {for graded_composition_series}
+<jhc.at {for coherent_value, box; loads parabolic_category_KL.at, coherent.at, K_highest_weights.at}
+
+{Conjectural formula for the Jantzen sum of a standard module (Claude, 12/07/26). See
+ ../jantzen_standard_conj.pdf.
+
+ For a final standard I = I(x,lambda,nu) with infinitesimal character gamma, the Jantzen sum
+ J(I) = sum_{k>0} k [layer k] uses the Jantzen filtration read off from KL polynomials
+ (graded_composition_series in jantzen.at). jantzen_sum_KL(p) is J(I) written in the basis of
+ standard modules. jantzen_sum_conj(p) is the conjectured formula, which uses no KL polynomials:
+
+ (1) d_lambda not central (theta_stable_quasi_data(p) = (q, p_L) with L != G):
+       J(I) = R_q(J_L(p_L))
+              + sum over complex beta with <d_lambda,beta^v> < 0, <nu,beta^v> > 0, n_beta in Z_{>0}
+                of Theta_p(gamma - n_beta beta)
+     (R_q = theta_induce_standard; n_beta = <gamma,beta^v>; Theta_p = coherent family of p).
+ (2) d_lambda central, at least two nu-positive reduced restricted roots alpha:
+       J(I) = sum over alpha of Ind_{L_alpha}^G J_{L_alpha}(p restricted to L_alpha),
+     L_alpha the Levi of the roots beta with (1-theta)beta a multiple of alpha.
+ (3) d_lambda central, one nu-positive reduced restricted root (SL(2,R), SL(2,C), SU(2,1) up to
+     central and compact factors):
+       real root beta, not beta1 - theta beta1 for a complex beta1, parity, n_beta in Z_{>0}:
+           + inverse Cayley transform(s) through beta                                  [SL(2,R)]
+       complex pair {beta, -theta beta}, nu-positive, beta - theta beta not a root:
+           Theta_p(gamma - n_beta beta) once, if n_beta in Z_{>0}                     [SL(2,C)]
+       complex pair with beta - theta beta = beta_r a (real) root:
+           Theta_p(gamma - n_beta beta) for each member with n_beta in Z_{>0}, and
+           (-1)^(n_r+1) times the inverse Cayley transform(s) through beta_r if parity  [SU(2,1)]
+
+ For singular gamma, jantzen_sum_conj_any(p) translates the formula from a regular gamma'.
+
+ Tests: jantzen_conj_test(G, gamma) compares the two for every final parameter at a regular gamma;
+ jantzen_conj_test_any(G, gamma) also allows singular gamma; jantzen_conj_test_box(G, a, den) runs
+ jantzen_conj_test at all regular dominant gamma = rho + v/den, v in box(rank, a).}
+
+{J(I) from KL: sum over layers k of k * (layer k), irreducibles rewritten as standards}
+set jantzen_sum_KL(Param p) = ParamPol:
+    let H = graded_composition_series(p), S = null_module(p.real_form)
+    in for P@k in H do for c@q in P do S := S + (k*c.int_part)*character_formula(q) od od; S
+
+set jsc_prim(vec v) = vec: let g = gcd_big(v) in v \ g
+
+{the nu-positive reduced restricted roots (primitive multiples of beta - theta beta)}
+set jsc_restricted_dirs(Param p) = [vec]:
+    let R = p.root_datum, th = p.x.involution, out = [vec]: []
+    in for b@i in R.posroots
+       do let r = b - th*b
+          in if r != null(#r) and R.poscoroots[i]*p.nu > 0
+             then let d = jsc_prim(r) in if none(for e in out do e = d od) then out #:= d fi fi
+       od; out
+
+{indices of the positive roots of L_alpha: (1-theta)beta zero or a multiple of the direction d}
+set jsc_levi_js(Param p, vec d) = [int]:
+    let R = p.root_datum, th = p.x.involution
+    in for b@i in R.posroots
+       if let r = b - th*b in r = null(#r) or jsc_prim(r) = d or jsc_prim(r) = -d do i fi od
+
+{inverse Cayley transform(s) of p through the real root b (one or two terms)}
+set jsc_cayleys(vec b, Param p) = ParamPol:
+    let c = Cayley(b,p) then c2 = cross(b,c)
+    in if c2 != c then c + c2 else null_module(p.real_form) + c fi
+
+{case (3)}
+set jsc_base(Param p) = ParamPol:
+    let R = p.root_datum, th = p.x.involution, g = p.infinitesimal_character, S = null_module(p.real_form)
+    then n(vec b) = rat: coroot(R,b)*g
+    then ok(vec b) = bool: is_integer(n(b)) and n(b) > 0
+    then is_root(vec v) = bool: any(for a in R.roots do a = v od)
+    then pair_sums = [vec]: []
+    in for b in R.roots
+       do let b2 = -th*b
+          in if th*b != b and th*b != -b and coroot(R,b)*p.nu > 0 and root_index(R,b) < root_index(R,b2)
+             then let br = b + b2
+                  in if is_root(br)
+                     then pair_sums #:= br;
+                          if ok(b) then S := S + coherent_value(p, g - rat_as_int(n(b))*b) fi;
+                          if ok(b2) then S := S + coherent_value(p, g - rat_as_int(n(b2))*b2) fi;
+                          if ok(br) and is_parity(br,p)
+                          then S := S + (-1)^(rat_as_int(n(br))+1) * jsc_cayleys(br,p) fi
+                     elif ok(b) then S := S + coherent_value(p, g - rat_as_int(n(b))*b)
+                     fi
+             fi
+       od;
+       for b@i in R.posroots
+       do if th*b = -b and R.poscoroots[i]*p.nu > 0 and none(for s in pair_sums do s = b or s = -b od)
+             and ok(b) and is_parity(b,p)
+          then S := S + jsc_cayleys(b,p) fi
+       od; S
+
+set rec_fun jantzen_sum_conj(Param p) = ParamPol:
+    let G = p.real_form, R = p.root_datum, th = p.x.involution, g = p.infinitesimal_character
+    then (,pL) = theta_stable_quasi_data(p)
+    in if pL.real_form.semisimple_rank < G.semisimple_rank
+       then {case (1)}
+            let S = null_module(G)
+            in for c@q in jantzen_sum_conj(pL) do S := S + c.int_part*theta_induce_standard(q, G) od;
+               for b in R.roots
+               do let bc = coroot(R,b) then n = bc*g
+                  in if th*b != b and th*b != -b and bc*p.d_lambda < 0 and bc*p.nu > 0 and is_integer(n) and n > 0
+                     then S := S + coherent_value(p, g - rat_as_int(n)*b) fi
+               od; S
+       else let dirs = jsc_restricted_dirs(p)
+            in if #dirs = 0 then null_module(G)
+               elif #dirs = 1 then jsc_base(p)
+               else {case (2)}
+                    let S = null_module(G)
+                    in for d in dirs
+                       do let (L,) = real_Levi_of_posroots(p.x, jsc_levi_js(p, d))
+                          in for c@q in finalize(real_restrict(p, L))
+                             do S := S + c.int_part*real_induce_standard(jantzen_sum_conj(q), G) od
+                       od; S
+            fi
+       fi
+
+{compare at one infinitesimal character; returns (parameters, reducible, mismatches)}
+set jantzen_conj_test(RealForm G, ratvec gamma) = (int,int,int):
+    let n = 0, nred = 0, bad = 0
+    in for p in all_parameters_gamma(G, gamma)
+       do if is_final(p)
+          then let l = jantzen_sum_KL(p), r = jantzen_sum_conj(p)
+               in n +:= 1; if #l > 0 then nred +:= 1 fi;
+                  if l != r then bad +:= 1;
+                     if bad <= 3 then prints("  MISMATCH ", p); prints("    KL   ", l); prints("    conj ", r) fi
+                  fi
+          fi
+       od; (n, nred, bad)
+
+set jantzen_conj_test_box(RealForm G, int a, int den) = void:
+    let n = 0, nred = 0, bad = 0, ng = 0, t0 = elapsed_ms()
+    in for v in box(G.rank, a)
+       do let gamma = G.rho + v/den
+          in if all(for c in G.poscoroots do c*gamma != 0 od) and dominant(G, gamma) = gamma
+             then let (n1, r1, b1) = jantzen_conj_test(G, gamma) in ng +:= 1; n +:= n1; nred +:= r1; bad +:= b1 fi
+       od;
+       prints("@@ ", G, " box ", a, "/", den, ": ", ng, " regular dominant gammas, ", n, " parameters, ",
+              nred, " reducible, ", bad, " mismatches | ms ", elapsed_ms()-t0)
+
+{singular gamma: translate from the regular gamma' = gamma + 2rho (2rho is in the root lattice).
+ Among the parameters q at gamma' with T(q) = p, take the one of smallest length
+ (the one whose irreducible survives translation; in all tests it is unique), and translate the regular formula:
+   J(p) = T_{gamma' -> gamma}( jantzen_sum_conj(q) ).}
+set jantzen_sum_conj_any(Param p) = ParamPol:
+    let G = p.real_form, g = p.infinitesimal_character
+    in if all(for c in G.poscoroots do c*g != 0 od) then jantzen_sum_conj(p)
+       else let g1 = g + 2*G.rho
+            then qs = for q in all_parameters_gamma(G, g1) if T_param(q, g) = null_module(G) + p do q fi od
+            then m = min(for q in qs do length(q) od)
+            then q0 = for q in qs if length(q) = m do q fi od
+            in assert(#q0 = 1, "jantzen_sum_conj_any: no unique shortest regular lift");
+               T_param(jantzen_sum_conj(q0[0]), g)
+       fi
+
+set jantzen_conj_test_any(RealForm G, ratvec gamma) = (int,int,int):
+    let n = 0, nred = 0, bad = 0
+    in for p in all_parameters_gamma(G, gamma)
+       do if is_final(p)
+          then let l = jantzen_sum_KL(p), r = jantzen_sum_conj_any(p)
+               in n +:= 1; if #l > 0 then nred +:= 1 fi;
+                  if l != r then bad +:= 1;
+                     if bad <= 3 then prints("  MISMATCH ", p); prints("    KL   ", l); prints("    conj ", r) fi
+                  fi
+          fi
+       od; (n, nred, bad)
