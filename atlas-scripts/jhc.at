@@ -1,0 +1,128 @@
+<parabolic_category_KL.at {for induced_composition_series, M_family_is_irreducible}
+<coherent.at {for coherent_std}
+<K_highest_weights.at {for all_parameters_gamma, is_weakly_fair}
+
+{conjectural Jantzen sum for U(g) (x)_q (J(pE) (x) C_c), q = parabolic_by_wt(lamq,x) standard (u positive):
+ sum over L-standards z of J(pE) = sum_z c_z I_L(x_z, gamma_z), and roots beta of u with
+ n = <gamma_z + c + rho(u), beta^vee> in Z_{>0}, of c_z [U(g) (x)_q (I_L(x_z, gamma_z - n beta) (x) C_c)],
+ returned as the L-side ParamPol (induction is injective on Grothendieck groups).}
+{value at gamma1 (in gamma_p + root lattice) of the coherent family through the standard p:
+ gamma1 = y d with d dominant for the integral roots of L; Theta_p(y d) = (Theta_p . y)(d), right action}
+set coherent_value(Param p, ratvec gamma1) = ParamPol:
+    let Lint = integrality_datum(p.root_datum, gamma1) then (y, d) = from_dominant(Lint, gamma1)
+    in T_param(coherent_std(p, y), d)
+set jvariant = int: 0 {0 the formula; 1 no nu shift; 2 only theta-fixed beta; 3 also roots of l; 4 skip compact; 5 skip noncompact}
+set jantzen_sum_induced(KGBElt x, ratvec lamq, Param pE, ratvec c) = ParamPol:
+    let R = x.root_datum, L = pE.real_form then RL = L.root_datum then rho_u = R.rho - RL.rho
+    then U = ##(for b@i in R.posroots do if jvariant != 3 and any(for a in RL.posroots do a = b od) then [] else [i] fi od)
+    then S = null_module(L)
+    in for cf@pz in character_formula(pE)
+       do let th = involution(pz.x) then mu = (pz.lambda + th*pz.lambda)/2 + pz.nu + c + rho_u
+          in assert(cf.s_part = 0, "s-part");
+             assert(pz.infinitesimal_character = (pz.lambda + th*pz.lambda)/2 + pz.nu, "atlas gamma");
+             for i in U
+             do let n = R.poscoroots[i]*mu
+                then st = status(R.posroots[i], embed_KGB(pz.x, x.real_form))
+                in if is_integer(n) and n > 0 and (jvariant != 2 or involution(pz.x)*R.posroots[i] = R.posroots[i])
+                      and (jvariant != 4 or st != 1) and (jvariant != 5 or st != 3)
+                   then let k = rat_as_int(n), b = R.posroots[i]
+                        in S := S + cf.int_part *
+                           (if jvariant = 6 then finalize(parameter(pz.x, pz.lambda - k*b, pz.nu - k*(b - th*b)/2))
+                            else coherent_value(pz, pz.infinitesimal_character - k*b) fi)
+                   fi
+             od
+       od; S
+
+{the same for the family M(pL,t), in the frame of M_family_composition_series}
+set M_family_jantzen(KGBElt x, ratvec lamq, Param pL, rat t) = ParamPol:
+    let G = x.real_form, L = pL.real_form then rho_u = G.rho - L.rho
+    then (w, lamd) = from_dominant(G, -lamq) then winv = w.inverse
+    then x1 = cross(winv, embed_KGB(x, G))
+    then L1 = Levi(parabolic_by_wt(lamd, x1))
+    then p1 = parameter(inverse_embed_KGB(cross(winv, embed_KGB(pL.x, G)), L1), winv*pL.lambda, winv*pL.nu)
+    then c1 = winv*((2+t)*rho_u)
+    in jantzen_sum_induced(x1, lamd, p1, c1)
+
+set box(int r, int a) = [vec]:
+    let out = [vec]: [null(r)]
+    in for i: r do out := ##(for v in out do for k: 2*a+1 do let w = v in w[i] := k - a; w od od) od; out
+
+{the Jantzen sum as composition factors: L-standards p' of S -> L-irreducibles y -> factors of
+ U(g) (x)_q (J(y) (x) C_c), labelled (as in induced_composition_series) by L-parameters}
+set jantzen_sum_factors(KGBElt x, ratvec lamq, ParamPol S, ratvec c, RealForm L) = ParamPol:
+    let out = null_module(L)
+    in for cf@p in S
+       do for cy@y in composition_series(p)
+          do for (m,,f) in induced_composition_series(x, lamq, y, c) do out := out + (cf.int_part*cy.int_part*m)*f od
+          od
+       od; out
+
+set M_family_frame(KGBElt x, ratvec lamq, Param pL, rat t) = (KGBElt, ratvec, Param, ratvec):
+    let G = x.real_form, L = pL.real_form then rho_u = G.rho - L.rho
+    then (w, lamd) = from_dominant(G, -lamq) then winv = w.inverse
+    then x1 = cross(winv, embed_KGB(x, G))
+    then L1 = Levi(parabolic_by_wt(lamd, x1))
+    then p1 = parameter(inverse_embed_KGB(cross(winv, embed_KGB(pL.x, G)), L1), winv*pL.lambda, winv*pL.nu)
+    in (x1, lamd, p1, winv*((2+t)*rho_u))
+
+{codes: 0 consistent; 1 negative coefficient in sum; 2 top factor in sum; 3 sum < [N:F] for a
+ lower factor F; 4 sum has a factor not in N; 5 criterion disagrees with irreducibility}
+set jcheck(KGBElt x, ratvec lamq, Param pL, rat t) = int:
+    let (x1, lamd, p1, c1) = M_family_frame(x, lamq, pL, t) then L1 = p1.real_form
+    then S = jantzen_sum_induced(x1, lamd, p1, c1)
+    then N = null_module(L1)
+    then () = for (m,,f) in induced_composition_series(x1, lamd, p1, c1) do N := N + m*f od
+    then F = jantzen_sum_factors(x1, lamd, S, c1, L1)
+    then top = N[p1]
+    in assert(top.int_part = 1, "top factor label");
+       if (#S = 0) != (#N = 1 and top.int_part = 1) then 5
+       elif any(for cf@f in F do cf.int_part < 0 od) then 1
+       elif F[p1].int_part != 0 then 2
+       elif any(for cf@f in N do f != p1 and F[f].int_part < cf.int_part od) then 3
+       elif any(for cf@f in F do N[f].int_part = 0 od) then 4
+       else 0 fi
+
+set candidates(KGBElt x, ratvec lamq, Param pL, rat tmin, rat tmax) = [rat]:
+    let G = x.real_form, L = pL.real_form then rho_u = G.rho - L.rho
+    then g0 = pL.infinitesimal_character + rho_u
+    then ts = [rat]: []
+    in for cc in G.root_datum.poscoroots
+       do let b = cc*rho_u, a = cc*g0
+          in if b != 0
+             then let k = ceil(min(a + b*tmin, a + b*tmax))
+                  in while k <= max(a + b*tmin, a + b*tmax)
+                     do let t = (k - a)/b in if t >= tmin and t <= tmax and none(for s in ts do s = t od) then ts #:= t fi; k +:= 1 od
+             fi
+       od; sort(ts)
+
+set jtest2(RealForm G, int a, rat tmin, rat tmax, bool wf_only) = void:
+    let R = G.root_datum then fw = fundamental_weights(R), r = R.semisimple_rank
+    then ncase = 0, nred = 0, codes = null(6), t0 = elapsed_ms()
+    in for x in KGB(G)
+       do if length(x) = 0
+          then for T in power_set(for i:r do i od)
+               do if #T < r
+                  then let lam = sum(R.rank, for w@i in fw do if any(for t in T do t = i od) then null(R.rank) else w fi od)
+                       then L = Levi(parabolic_by_wt(lam, x)) then RL = L.root_datum
+                       in for mu in box(R.rank, a)
+                          do let gL = L.rho + mu
+                             in if all(for cc in RL.poscoroots do cc*gL > 0 od)
+                                then for pL in all_parameters_gamma(L, gL)
+                                     do if not wf_only or is_weakly_fair(pL, G)
+                                        then for t in candidates(x, lam, pL, tmin, tmax)
+                                             do let code = jcheck(x, lam, pL, t)
+                                                in ncase +:= 1; codes[code] +:= 1;
+                                                   if not M_family_is_irreducible(x, lam, pL, t) then nred +:= 1 fi;
+                                                   if code != 0 and sum(codes) - codes[0] <= 10
+                                                   then prints("  CODE ", code, " x=", #x, " T=", T, " pL=", pL, " t=", t) fi
+                                             od
+                                        fi
+                                     od
+                                fi
+                          od
+                  fi
+               od
+          fi
+       od;
+       prints("@@ ", G, " a=", a, " t in [", tmin, ",", tmax, "] wf_only=", wf_only, ": cases ", ncase, ", reducible ", nred,
+              ", codes ", codes, " | ms ", elapsed_ms()-t0)

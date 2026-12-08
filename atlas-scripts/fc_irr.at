@@ -1,0 +1,34 @@
+<fell_families.at {for fc_all_unitary}
+<jhc.at {for M_family_jantzen, candidates; loads parabolic_category_KL.at}
+
+{certificate 7 for an uncertified top q: q = R_q(pL) weakly fair, every derived factor of pL unitary
+ (not necessarily weakly unipotent), and M(pL,t) irreducible at every reducibility candidate t in
+ [0, t_good], gamma_t = gamma_L + (1+t) rho(u) dominant regular for t > t_good.}
+set Q_lamq(KGPElt Q) = ratvec:
+    let (S,) = Q then G = Q.real_form then fw = fundamental_weights(G.root_datum)
+    in sum(G.rank, for w@i in fw do if any(for s in S do s = i od) then null(G.rank) else w fi od)
+set t_good(RealForm G, Param pL) = rat:
+    let L = pL.real_form then rho_u = G.rho - L.rho then g0 = pL.infinitesimal_character + rho_u
+    then t = rat: 0
+    in for c in G.root_datum.poscoroots do let a = c*g0, b = c*rho_u in if b > 0 and -a/b > t then t := -a/b fi od; t
+{(Q,pL) pairs for q with Q proper, pL hermitian, weakly fair, derived factors unitary}
+set fair_unitary_Qps(Param q) = [(KGPElt,Param)]:
+    let G = q.real_form, (Q0,pL0) = theta_stable_quasi_data(q)
+    then qps = [(KGPElt,Param)]: if #(Q0.S) >= G.semisimple_rank then [] else (Q0,pL0) # max_Qps(q) fi
+    in ##(for (Q,pL) in qps
+          do if #(Q.S) < G.semisimple_rank and is_hermitian(pL)
+             then let (,,wf) = max_goodness(q,[(Q,pL)])[0]
+                  in if wf and fc_all_unitary(derived_factor_params0(pL)) then [(Q,pL)] else [] fi
+             else [] fi od)
+set irr_report(Param q, bool use_kl) = void:
+    let G = q.real_form
+    in for (Q,pL) in fair_unitary_Qps(q)
+       do let (S,x) = Q then lamq = Q_lamq(Q)
+          then ok = parabolic_by_wt(lamq, x) = Q
+          then tg = t_good(G, pL)
+          then ts = if ok then candidates(x, lamq, pL, 0, tg) else [rat]: [] fi
+          then crit = for t in ts do #M_family_jantzen(x, lamq, pL, t) = 0 od
+          then kl = if use_kl then for t in ts do M_family_is_irreducible(x, lamq, pL, t) od else [bool]: [] fi
+          in prints("   Q.S=", S, " frame ok ", ok, " WU ", all(for d in derived_factor_params0(pL) do @bool: is_weakly_unipotent(d) od),
+                    " t_good ", tg, " t: ", ts, " criterion irr: ", crit, if use_kl then " KL irr: " + to_string(kl) else "" fi)
+       od
