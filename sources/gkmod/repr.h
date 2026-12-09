@@ -760,6 +760,8 @@ class Rep_table : public Rep_context
   bool has_twisted_deformation(const StandardRepr& z);
   K_type_nr_poly twisted_full_deformation(const StandardRepr& z);
 
+  int_Vector block_frequencies() const; // to monitor block sizes distribution
+
  private:
   class Bruhat_generator; // helper class: internal |add_block_below| recursion
   void block_erase (bl_it pos); // erase from |block_list| in safe manner

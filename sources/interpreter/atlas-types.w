@@ -3677,7 +3677,7 @@ public:
   Rep_table& rt() const;
 private:
   mutable Rep_table* rt_p;
-    // owned pointers, initially |nullptr|, assigned at most once
+    // owned pointer, initially |nullptr|, assigned at most once
 };
 
 @ Like |inner_class_value::build|, the static method |real_form_value::build|
@@ -4834,8 +4834,7 @@ void torus_bits_wrapper(eval_level l)
 @)
   const KGB& kgb=x->rf->kgb();
   TorusPart t = kgb.torus_part(x->val);
-  own_vector result = std::make_shared<vector_value>(lift(t));
-  push_value(std::move(result));
+  push_value(std::make_shared<vector_value>(lift(t)));
 }
 
 @ It is often be more useful to obtain an equivalent value, but in a form that
@@ -9308,6 +9307,22 @@ void W_cells_wrapper(eval_level l)
   push_value(std::move(cells));
 }
 
+@* Installing coercions.
+%
+We install here all coercions related to specific Atlas types that are defined.
+
+@< Install coercions @>=
+{
+  coercion(str_type,Lie_type_type,"LT",Lie_type_coercion);
+  coercion(ic_type,rd_type,"RdIc",inner_class_to_root_datum_coercion);
+  coercion(rf_type,ic_type,"IcRf",real_form_to_inner_class_coercion);
+  coercion(rf_type,rd_type,"RdRf",real_form_to_root_datum_coercion);
+  coercion(int_type,split_type,"SpI",int_to_split_coercion);
+  coercion(int_int_type,split_type,"Sp(I,I)",pair_to_split_coercion);
+  coercion(KType_type,KTypePol_type,"KpolK",K_type_to_poly);
+  coercion(param_type,param_pol_type,"PolP",param_to_poly);
+}
+
 
 @* Test functions.
 %
@@ -9317,7 +9332,8 @@ discarded after the output is produced; our functions will typically return a
 $0$-tuple. This is probably not a desirable state of affairs, but in \.{Fokko}
 it is no different (the corresponding commands are defined in \.{realmode.cpp}
 and in \.{test.cpp} which hardly has any persistent data) so for the moment it
-should not be so bad.
+should not be so bad. The command names in this section are those used in
+the \.{Fokko} program, and whose output we are reproducing here.
 
 @ The \.{realweyl} and \.{strongreal} commands require a real form and a
 compatible Cartan class.
@@ -9624,23 +9640,36 @@ install_function(print_KL_list_wrapper,@|"print_KL_list","(Block->)");
 install_function(print_W_cells_wrapper,@|"print_W_cells","(Block->)");
 install_function(print_W_graph_wrapper,@|"print_W_graph","(Block->)");
 
-@* Installing coercions.
+@* Statistics reporting.
 %
-Finally we collect here all coercions related to specific Atlas types.
+We gather here functions that may help atlas developers understand the status of
+internal storage that is otherwise hidden from the user.
 
-@< Install coercions @>=
-{
-  coercion(str_type,Lie_type_type,"LT",Lie_type_coercion);
-  coercion(ic_type,rd_type,"RdIc",inner_class_to_root_datum_coercion);
-  coercion(rf_type,ic_type,"IcRf",real_form_to_inner_class_coercion);
-  coercion(rf_type,rd_type,"RdRf",real_form_to_root_datum_coercion);
-  coercion(int_type,split_type,"SpI",int_to_split_coercion);
-  coercion(int_int_type,split_type,"Sp(I,I)",pair_to_split_coercion);
-  coercion(KType_type,KTypePol_type,"KpolK",K_type_to_poly);
-  coercion(param_type,param_pol_type,"PolP",param_to_poly);
+@ It is interesting to know the distribution of block sizes, so we export a
+histogram.
+
+@< Local function def...@>=
+void block_statistics_wrapper(eval_level l)
+{ shared_real_form rf= get<real_form_value>();
+@)
+  auto freq = rf->rt().block_frequencies();
+  own_row result = std::make_shared<row_value>(0);
+  for (size_t i=1; i<freq.size(); ++i)
+    if (freq[i]>0)
+    {
+      int_Vector entry(2);
+      entry[0] = i;
+      entry[1] = freq[i];
+      result->val.push_back(std::make_shared<vector_value>(std::move(entry)));
+    }
+  push_value(std::move(result));
 }
 
+@ As usual we must not forget to install the wrappers.
 
+@< Install wrapper functions @>=
+install_function(block_statistics_wrapper,@|"block_statistics"
+                ,"(RealForm->[vec])");
 
 @* Index.
 

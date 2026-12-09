@@ -2788,6 +2788,18 @@ K_type_nr_poly Rep_table::twisted_full_deformation(const StandardRepr& z)
   return result;
 } // |Rep_table::twisted_full_deformation (StandardRepr z)|
 
+int_Vector Rep_table::block_frequencies() const
+{ int_Vector result; result.reserve(16);
+  for (const auto& block : block_list)
+  { auto sz = block.size();
+    if (sz>=result.size())
+      result.resize(sz+1,0);
+    ++result[sz];
+  }
+  return result;
+}
+
+
 K_type_poly export_K_type_pol(const Rep_table& rt,const K_type_nr_poly& P)
 {
   K_type_poly::poly result; // an instance of |std::vector|
