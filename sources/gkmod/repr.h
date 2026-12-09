@@ -12,6 +12,8 @@
 #define REPR_H
 
 #include <iostream>
+#include <vector>
+#include <list>
 
 #include "Atlas.h"
 
@@ -110,9 +112,9 @@ class StandardRepr
 }; // |class StandardRepr|
 
 /*
-  A variation, representing |StandardRepr| up to parallel shift |gamma|,|lambda|
-  which suffices for block construction, and given |gamma| we can easily
-  reconstruct a full |StandardRepr|.
+  A variation, representing |StandardRepr| up to parallel shift of |gamma|
+  and |lambda|, by retaining only their difference; this suffices for block
+  construction. Given |gamma| we can easily reconstruct a full |StandardRepr|.
 
   There is always such a representative with |lambda=rho|, and the value that
   |gamma| has for that representative represents |rho+gamma-lambda| for
@@ -133,11 +135,12 @@ class StandardReprMod
     : x_part(x_part), gamlam(std::move(gl.normalize())) {}
 
  public:
-  // the raw constructor is always called through one of these two pseudo constructors:
+// the raw constructor is always called through one of two pseudo constructors,
+// which, having access to |rc|, ensure unique representative choice |gamlam|:
   static StandardReprMod mod_reduce
     (const Rep_context& rc,const StandardRepr& sr);
   static StandardReprMod build
-    (const Rep_context& rc, KGBElt x, RatWeight gam_lam);
+    (const Rep_context& rc, KGBElt x, RatWeight&& gam_lam);
 
   KGBElt x() const { return x_part; }
   const RatWeight& gamma_lambda() const & { return gamlam; }
@@ -153,12 +156,59 @@ class StandardReprMod
   size_t hashCode(size_t modulus) const; // this one ignores $X^*$ too
 }; // |class StandardReprMod|
 
-// hashable type for |StandardReprMod| up to shift orthogonal to integral system
-// This is the most reduced for of a parameter for block computation purposes
+/*
+  Now follows the most reduced form of a parameter still representing its block
+  type. Once |gamma| is made dominant, the value of |x| is kept as-is. Then
+  reduction to |StandardReprMod| ignores parallel shifts within $X^*$ to |gamma|
+  and |lambda|, retaining only their difference. We then use the $W$-action (on
+  both components of a |StandardReprMod|) to make the integrality datum one of a
+  fairly small set of possibilities, each attached to a facet of the fundamental
+  alcove, to avoid storing many similar blocks of the same type. (There could
+  still be some redundancy, as pairs of facets that are not $W$-conjugate may
+  have integrality data that are.) The facet chosen is the one meeting the
+  affine $W$-orbit of |gamma| (we cannot use the |gamma_lambda| value of the
+  |StandardReprMod| instead, even though it has the same integrality datum as
+  |gamma|, because that might make the facet change within a block, which we do
+  not want.) Once |srm| is transformed to |srm0| having an integrality datum
+  associated to the fundamental alcove, we want to ignore in the |gamlam| value
+  of |srm0| any change orthogonal to that integrality datum, as well as
+  translations in the image lattice $(1-\theta_x)(X^*)$ (because $\lambda$ is a
+  coset for that lattice); this is obtained by just taking the evaluations of
+  the simply-integral coroots on |gamlam|, and modding out by such evaluations
+  for mentioned image lattice. The |codec| auxiliary structure helps performing
+  this final reduction for a given facet.
+
+  The way this functions then will be as follows. Given a |StandardRepr sr|, we
+  determine on one hand its |StandardReprMod srm|, and on the other hand (from
+  just |gamma|) a facet of the fundamental alcove and a $w\in{W}$ that will
+  transform, up to a translation by an element of the root lattice, that facet
+  into the one containing |gamma| (we can take $w$ minimal, so that for any
+  reduced expression, the successive actions of the generators on the facet
+  never stabilise it). That facet gives an integrality datum that is or gets
+  stored in the inner class, and whose index |int_sys_nr| is recorded. Then we
+  act on |srm| by $w^{-1}$, giving a |srm0| with components |x| and |gamlam|,
+  for the latter of which we take evaluations on the simply-integral coroots for
+  the facet, and then reduce the resulting vector modulo the appropriate
+  sublattice we obtain a small integer |evs_reduced|. Those elements define a
+  |Reduced_param|, which serves to identify a set of parameters that can share a
+  stored block. To actually construct a |common_block|, we still need an actual
+  |StndardReprMod| such as |srm| or |srm0|. For the block constructed or
+  reconstructed for |srm|, we need to transform the integral system by $w$.
+
+  It must be noted that it can happen that different elements of the same block
+  only differ in their $y$s, and by a vector orthogonal to the integral system.
+  In such a case these block elements give identical |Reduced_param| values. For
+  this reason we cannot use |Reduced_param| to identify elements in a
+  constructed block (in |common_block| one uses |StandardReprMod| instead). If,
+  for a pair of parameters in the same block with identical |Reduced_param| one
+  would reconstruct a block for each, they would be at identical positions in
+  isomorphic blocks, but their reconstructed |gamlam| values would still
+  distinguish them, and determine a non trivial isomorphism between the blocks.
+*/
 class Reduced_param
 {
   KGBElt x;
-  unsigned int int_sys_nr;
+  unsigned int int_sys_nr; // of integrality system of FA facet, in |InnerClass|
   unsigned int evs_reduced; // encodes |codec.internalise(gamlam) mod lattice|
 
   Reduced_param(KGBElt x, unsigned int i, unsigned int v)
@@ -169,12 +219,10 @@ public:
   Reduced_param(Reduced_param&&) = default;
   Reduced_param& operator=(Reduced_param&&) = default;
 
-  static Reduced_param reduce // factory function, also sets |loc| for |gamma|
-    (const Rep_context& rc, StandardReprMod srm, const RatWeight& gamma,
-     locator& loc);
-  static Reduced_param co_reduce // factory function that uses |loc| alcove
-    (const Rep_context& rc, StandardReprMod srm, const locator& loc);
-
+  static Reduced_param reduce_at_FA // factory function
+    (const Rep_context& rc, const StandardReprMod& srm, unsigned int int_nr);
+  static Reduced_param reduce // factory function
+    (const Rep_context& rc, StandardReprMod& srm, const locator& loc);
 
   using Pooltype = std::vector<Reduced_param>;
   bool operator!=(const Reduced_param& p) const
@@ -184,9 +232,13 @@ public:
 }; // |class Reduced_param|
 
 /*
- A |codec| structure helps reducing |StandardReprMod| values to |Reduced_param|.
- Instances are constructed once the integral system has been determined, giving
- a |subsystem::integral_datum_item| (that can be stored in the inner class),
+ A |codec| structure helps reducing |StandardReprMod| values to |Reduced_param|,
+ once it has been transformed in such a way that |gamma| lies in the FA. The
+ reduction involves encoding the vector of (by definition integral) evaluations
+ of |gamma_lambda| on the integally simple coroots to a small integer |evs|
+ representing its coset modulo $(1-\theta)X^*$. Instances of |codec| are
+ constructed once the integral system at the fund. alcove has been determined,
+ giving a |subsystem::integral_datum_item| (to be stored in the inner class),
  whose |data| method builds a |codec| for the integral system and involution.
 
  Below, |in| will transform weights in a manner depending only on their coroot
@@ -205,7 +257,7 @@ public:
 */
 struct codec
 {
-  const int_Matrix coroots_matrix;
+  const int_Matrix coroots_matrix; // integrally simple coroots are its rows
   std::vector<int> diagonal; // inv.factors for $N$ inside $-1$ eigenlattice
   int_Matrix in, out;     // see above; |in*coroots_matrix*out == diagonal|
   codec
@@ -213,13 +265,14 @@ struct codec
      InvolutionNbr inv,
      const int_Matrix& int_simp_coroots);
 
-  // main method, compacts |gamma| (with proper integrality) to quotient element
-  int_Vector internalise (const RatWeight& gamma) const;
+  // main method, compacts |gamma_lmbda| (with proper integrality) to quotient
+  int_Vector internalise (const RatWeight& gamma_lambda) const;
 }; // |struct codec|
 
 // This class stores the information necessary to interpret a |StandardRepr|
 class Rep_context
 {
+protected: // so that |Rep_table| can directly use these
   const RootDatum& rd;
   InnerClass& ic;
   const TwistedWeylGroup& twisted_W;
@@ -307,6 +360,8 @@ class Rep_context
 
   simple_list<std::pair<K_repr::K_type,int> > // unsorted list
     finals_for(K_repr::K_type t) const; // defined in K_repr.cpp
+
+  unsigned short length(StandardRepr z); // length in its block (by value)
 
   // conservative estimate for lowest height that can be obtained from |lambda|
   level height_bound(RatWeight lambda) const; // "projecting to dominant cone"
@@ -401,27 +456,29 @@ class Rep_context
 
   simple_list<std::pair<StandardRepr,int> >  // unsorted list
     finals_for (StandardRepr z) const; // like |finals_for| K-type (by value)
-  SR_poly expand_final(StandardRepr z) const; // the same, as |SR_poly| (by value)
+  // provide the same information as |finals_for|, but represented as |SR_poly|:
+  SR_poly expand_final(StandardRepr z) const; // (by value)
 
   Weight to_simple_shift(InvolutionNbr theta, InvolutionNbr theta_p,
 			 RootNbrSet pos_to_neg) const; // |pos_to_neg| by value
 
 
-  // |gamlam-srm.gamma_lambda()|, adapted by equivalence to be orth to integrals
-  RatWeight make_diff_integral_orthogonal
-    (const RatWeight& gamlam, const StandardReprMod& srm) const;
-
-  // modifier for block for |srm1, loc1| relative to stored one for |srm0, loc0|
+  // find integrally orthogonal shift to |gamlam| transforming |srm0| to |srm1|
+  RatWeight int_orth_shift
+    (const StandardReprMod& srm0, const StandardReprMod& srm1,
+     unsigned int int_nr) const;
+  // modifier for for |srm0| block using |loc|, to block that produced |srm|
   block_modifier make_relative_to
-    (const StandardReprMod& srm0, const locator& loc0,
-     StandardReprMod srm1, locator&& loc1) const;
+    (const StandardReprMod& srm0, const StandardReprMod& srm1,
+     locator&& loc) const;
+  void extend (const WeylWord& ww, locator& loc) const;
 
  private:
   // compute $\check\alpha\dot(1+\theta_x)\lambda$, with $(x,\lambda)$ from $t$
   int theta_plus_1_eval (const K_repr::K_type& t, RootNbr alpha) const;
-  // auxiliary for |make_diff_integral_orthogonal|
+  // auxiliary for |make_relative_to|
   // find element in |(1-theta)X^*| with same evaluation on all integral coroots
-  Weight theta_1_preimage (const RatWeight& offset, const codec& cd) const;
+  Weight im_theta_1_correction (const RatWeight& offset, const codec& cd) const;
   RankFlags singular_simples (const StandardRepr& z) const;
   WeylElt complex_descent_w (KGBElt x, RankFlags singulars) const; // in |W|
   // make integrally dominant, with precomputed integral subsystem; return path
@@ -517,13 +574,16 @@ public:
   size_t hashCode(size_t modulus) const; // value depending on alcove only
 }; // |class deformation_unit|
 
-// Information about some alcove face relative to one of the fundamental alcove.
+// A |locator| collects information allowing to work with an arbitrary alcove
+// facet as W-image of a fundamental alcove facet, stored in the |InnerClass|
 struct locator
 {
   unsigned int int_syst_nr; // sequence number for integral system in inner class
   WeylElt w; // transformation, applied to a fundamental alcove integral system
-  sl_list<RootNbr> simp_int; // images simply integral roots, sorted
+  sl_list<RootNbr> simp_int; // images of simply integral roots, sorted
   Permutation simple_pi; // to reorder FA integral system simple generators by
+
+  locator() : w(), simp_int(), simple_pi() { }
 };
 
 /*
@@ -550,7 +610,7 @@ struct block_modifier
   block_modifier (const common_block& b); // construct trivial modifier
 };
 
-struct sub_triple; // implementation specific, needed in auxiliary method type
+struct sub_pair; // implementation specific, needed in auxiliary method types
 
 
 
@@ -604,10 +664,9 @@ class Rep_table : public Rep_context
   IntPolEntry::Pooltype poly_pool;
   ext_KL_hash_Table poly_hash;
 
-  using located_block = std::pair<blocks::common_block,locator>;
-  sl_list<located_block> block_list;
+  std::list<blocks::common_block> block_list;
 
-  using bl_it = sl_list<located_block>::iterator;
+  using bl_it = std::list<blocks::common_block>::iterator;
   std::vector<std::pair<bl_it, BlockElt> > place; // parallel to |reduced_pool|
 
   using KTF_entry = std::pair<level,K_repr::KT_pol>;
@@ -620,33 +679,32 @@ class Rep_table : public Rep_context
 
   ext_KL_hash_Table* shared_poly_table () { return &poly_hash; }
 
-  // the |length| method generates a partial block, for best amortised efficiency
-  unsigned short length(StandardRepr z); // by value
-
   // look up block which must be full; if not found construct and swallow crumbs
   blocks::common_block& lookup_full_block
-    (StandardRepr& sr, // input argument, but by reference: it will be normalised
+    (const StandardRepr& sr, // input argument, should be dominant
      BlockElt& z, block_modifier& bm); // output arguments
 
   // look up block containing |sr|; if not found constuct one and swallow crumbs
   blocks::common_block& lookup // construct only partial block if necessary
-    (StandardRepr& sr, // input argument, but by reference: it will be normalised
+    (const StandardRepr& sr, // input argument, should be dominant
      BlockElt& z, block_modifier& bm); // output arguments
 
   const K_repr::KT_pol& K_type_formula (K_repr::K_type& t,level cutoff);
 
+  // The KL computing functions all assume |is_final(z)|
+
   // polynomial representing column of |z| in KL-table, evaluated at $q:=s$
-  SR_poly KL_column_at_s(StandardRepr z); // by value
-  bool has_KL_column(StandardRepr z); // by value
-  bool has_KL_Q_column(StandardRepr z); // by value
+  SR_poly KL_column_at_s(const StandardRepr& z);
+  bool has_KL_column(const StandardRepr& z);
+  bool has_KL_Q_column(const StandardRepr& z);
 
   // column of |z| in KL-table, as (sparse) list of pairs $(x,P_{x,y})$
   simple_list<std::pair<BlockElt,kl::KLPol> >
     KL_column(common_block& block, BlockElt y);
   // length-alternating sum of twisted KL polynomials at $q:=s$ (results tabled)
-  SR_poly twisted_KL_column_at_s(StandardRepr z); // by value
+  SR_poly twisted_KL_column_at_s(const StandardRepr& z);
   // heights-bounded KL column; computed via dual block, no tabling is done
-  SR_poly KL_column_at_s_to_height (StandardRepr p, level height_bound);
+  SR_poly KL_column_at_s_to_height (const StandardRepr& p, level height_bound);
 
 #if 0 // this would now require an actual |delta|-fixed |gamma| to be supplied
   size_t find_reduced_hash(const StandardReprMod& srm) const
@@ -659,14 +717,12 @@ class Rep_table : public Rep_context
 
   // a signed multiset of final parameters needed to be considered (i.e., their
   // deformations to $\nu=0$ included) when deforming |y| a bit towards $\nu=0$
-  sl_list<std::pair<StandardRepr,int> > deformation_terms
-    (blocks::common_block& block, BlockElt y,
-     const block_modifier& bm, const RatWeight& gamma);
+  sl_list<std::pair<StandardRepr,int> > deformation_terms(StandardRepr&& z);
 
 /*
    A method intended to be an alternative to |deformation|, but ignoring any
-   contributions with height above |heign_bound|. In order to do so, the
-   recursive "depth first" approach of |deformation| is relaced by a "breadth
+   contributions with height above |height_bound|. In order to do so, the
+   recursive "depth first" approach of |deformation| is replaced by a "breadth
    first" approch, that works out all deformation associated with the current
    block at once, so that the resulting terms can all be deformed towards
    $\nu=0$ until (maybe) hitting a reducibility determined by another block.
@@ -682,30 +738,24 @@ class Rep_table : public Rep_context
    pairs of a |StandardRepr| with its |Split_integer| multiplicity.
 */
   sl_list<SR_poly::value_type> block_deformation_to_height
-    (StandardRepr p, SR_poly& queue, level height_bound); // |p| by value
+    (const StandardRepr& p, SR_poly& queue, level height_bound);
 
 
   // full deformation to $\nu=0$ of |z|
   const deformation_unit& // warning: transient reference (into |pool| vector)
     deformation(StandardRepr z); // by value
   bool has_deformation(const StandardRepr& z);
-  K_type_nr_poly full_deformation(const StandardRepr& z);
+  K_type_nr_poly full_deformation(const StandardRepr& z); // calls |deformation|
 
   // like |deformation_terms|; caller multiplies returned coefficients by $1-s$
   sl_list<std::pair<StandardRepr,int> > twisted_deformation_terms
-    (blocks::common_block& block, ext_block::ext_block& eblock,
-     BlockElt y, // in numbering of |block|, not |eblock|
-     const block_modifier& bm, const RatWeight& gamma);
-#if 0
-  SR_poly twisted_deformation_terms (unsigned long sr_hash) const;
-  // once a parameter has been entered, we can compute this without a block
-#endif
+  (const StandardRepr& z);
 
-  sl_list<StandardReprMod> Bruhat_below
+  std::vector<StandardReprMod> Bruhat_below
   (const common_context& ctxt, const StandardReprMod& init) const;
 
-  blocks::common_block& add_block_below // partial; defined in common_blocks.cpp
-    (const StandardReprMod& srm, BitMap* subset, const locator& loc);
+  void add_block_FA_below
+    (const StandardReprMod& srm, BitMap* subset, TwoRankFlags integrality);
 
   // full twisted deformation, with |flip| telling whether to multiply by |s|
   const deformation_unit& // warning: transient reference (into |pool| vector)
@@ -713,17 +763,18 @@ class Rep_table : public Rep_context
   bool has_twisted_deformation(const StandardRepr& z);
   K_type_nr_poly twisted_full_deformation(const StandardRepr& z);
 
+  int_Vector block_frequencies() const; // to monitor block sizes distribution
+
  private:
   class Bruhat_generator; // helper class: internal |add_block_below| recursion
-  void block_erase (bl_it pos); // erase from |block_list| in safe manner
   // add a full block, assuming has trivial attitude
-  void add_block (const StandardReprMod& srm, const locator& loc);
+  void add_block_FA (const StandardReprMod& srm, TwoRankFlags integrality);
   void append_block_containing // maybe appends an item to |sub_blocks|
-    (const StandardReprMod& elt, size_t place_limit, locator block_loc,
-     sl_list<sub_triple>& sub_blocks);
+    (const StandardReprMod& elt, unsigned int int_nr,
+     sl_list<sub_pair>& sub_blocks) const;
   void swallow_then_append_singleton // import and erase |subs|, then add |tail|
-    (const sl_list<sub_triple>& subs, const locator& loc,
-     sl_list<located_block>&& tail);
+  (const sl_list<sub_pair>& subs, unsigned int int_nr,
+   std::list<blocks::common_block>&& tail);
 }; // |Rep_table|
 
 
@@ -739,7 +790,7 @@ public:
   common_context (const Rep_context& rc, const RatWeight& gamma);
 
   // special constructor for |add_block| and |add_block_below| only:
-  common_context (const Rep_context& rc, const locator& loc);
+  common_context (const Rep_context& rc, unsigned int int_nr);
 
   // accessors
   const Rep_context& rc() const { return rep_con; }
@@ -811,7 +862,7 @@ Weight Cayley_shift (const InnerClass& G,
 		     InvolutionNbr theta_upstairs, // at the more split Cartan
 		     const WeylWord& to_simple); // acting from the left
 
-SR_poly twisted_KL_column_at_s
+SR_poly twisted_KL_column_at_s // user provided |delta| version
   (const Rep_context& rc, StandardRepr z, const WeightInvolution& delta);
 
 K_type_poly export_K_type_pol(const Rep_table& rt,const K_type_nr_poly& P);

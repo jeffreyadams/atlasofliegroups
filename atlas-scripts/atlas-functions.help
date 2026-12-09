@@ -996,6 +996,9 @@ partial_block: (Param->[Param]): return partial block as list of parameters
   length. Non-final parameters are omitted. If the original parameter is final,
   then it will be the last element of the list returned.
 length: (Param->int): the length of a parameter within its block
+  Like the block constructing functions, length here is relative to the
+  integrality root datum. The parameter must be standard, and as this function
+  is invariant under the integral Weyl group, made integrally dominant first.
 block_Hasse: (Param->[Param],mat): block and Hasse diagram of its Bruhat order
   Calling block_Hasse(p) ensures the full block containing the parameter p is
   generated, and returns a list of corresponding parameters, and a matrix
@@ -1048,9 +1051,11 @@ default_extend: (Param,mat->ratvec,vec,vec,vec): default extension choice data
   to extend p to a parameter for the group extension by the involution delta, in
   the form of a 5-tuple (lambda,tau,l,t) (two weights and then two coweights).
 shift_flip: (Param,mat,ratvec->bool): whether shifting flips default extension
-  Called for (p,delta,gamma) this tests whether the default extension at p,
-  after shifting the infinitesimal character to gamma is flipped with respect
-  to the default extension of the ordinary parameter that it extends
+  Called for (p,delta,gamma), this tests whether the default extension for delta
+  at p is flipped, after shifting the infinitesimal character to gamma, with
+  respect to the default extension of its underlying ordinary parameter. Both
+  p and gamma should be delta-fixed, and the shift amount should lie in the
+  -1 eigenspace of the involution theta=involution(x(p)) associated to p.
 extended_block: (Param,mat->[Param],mat,mat,mat): extended block with graph data
   The arguments are a parameter p and an external distinguished involution delta
   (which should commute with the inner class distinguished involution). The
@@ -1311,18 +1316,21 @@ W_cells: (Block->[[int],[[int],[int,int]]])): data describing W-cells for block
   considered as a W-graph in its own right, without reference to the original).
 
 cofolded: (InnerClass->RootDatum): Reduced root datum for delta-fixed weights
-  This is a root datum whose dimple coroots are a subset of those of the root
-  datum rd of the inner class, and whose simple roots are among the positive
-  roots of rd that are delta-fixed (for the distinguished involution delta of
-  the inner class). The root datum is somewhat skewed in the sense that among
-  each delta-orbit of 2 simple coroots whose sum is not a coroot, one is
-  arbitrarily chosen to be retained; it would be more natural to retain the
-  average of these two instead. However that might introduce non-integer
-  coordinates, and the root datum constructed here does not, and is a perfectly
-  valid root datum. It is intended to be used only with delta-fixed (rational)
-  weights, and notably to decompose that space into alcoves; this is independent
-  of the choice of simple coroots, and the alcoves are the same as those into
-  which the subspace is cut by the full set of affine coroot hyperplanes for rd.
+  This is a root datum whose simple coroots are a subset of the poscoroots of
+  the root datum rd of the inner class (one for each delta-orbit of simple
+  reflections), and whose simple roots are the sums of the corresponding
+  delta-orbits of simple roots of rd (for the distinguished involution delta of
+  the inner class). This root datum is somewhat skewed in the sense that among
+  each delta-orbit of 2 simple coroots whose sum is not a coroot, one of them is
+  arbitrarily chosen to be retained (but when the sum of an orbit of 2 simple
+  coroots is a coroot, that sum is retained for the orbit). Instead of making an
+  arbitrary choice, it would have been more natural to retain the average of the
+  two instead, but that might introduce non-integer coordinates which is not
+  possible in a root datum; with the choice made, a valid root datum is
+  obtained. It is intended to be used only with delta-fixed (rational) weights,
+  and notably to decompose that space into alcoves; this is independent of the
+  choice of simple coroots, and the alcoves are the same as those into which the
+  subspace is cut by the full set of affine coroot hyperplanes for rd.
 
 walls: (RootDatum,ratvec->[int],int): Set of coroots defining walls of alcove
   The alcove is the one containing the given rational weight gamma, possibly on

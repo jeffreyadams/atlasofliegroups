@@ -842,7 +842,7 @@ common_block::common_block // full block constructor
 	  assert(new_z.x()==highest_x); // since we have a real reflection
 	  z_todo.push(new_z); // queue every new element, filter later
 	} // |for (w)|
-      } // |if (match)| |else|
+      } // |if (already known)| |else|
     }
     while (not z_todo.empty());
 
@@ -854,12 +854,12 @@ common_block::common_block // full block constructor
       ndebug_use(h);
       info.emplace_back(highest_x,y_count); // extend |info|; sets |length==0|
     }
-    assert(y_count==packet_row.size()); // we have taken into account the first packet
-  } // end of step 3
+    assert(y_count==packet_row.size()); // the first packet is taken into account
+  } // end of step 3: |srm_hash| and |info| have packet for most split involution
 
   // step 4: generate packets for successive involutions
   queue<BlockElt> packet_separators // involution packet boundaries
-    { size() }; // start with end point of first packet prepared in step 3
+    { size() }; // initialise to end point of first packet prepared in step 3
   BitMap x_seen(kgb.size()); // for |x| below |highest_x|, record encounters
   x_seen.insert(highest_x);
   BlockElt start=0; // starting |info| index of completed block elements we use
@@ -876,25 +876,26 @@ common_block::common_block // full block constructor
     const LL& base_packet = packets.front();
     // we shall hold on to this until end of body, and do |packets.pop()| there
 
+    const auto& first_row = // for first |x|, to find models for each |y| value
+      base_packet.front();
+
     const unsigned int nr_x = base_packet.size();
     const unsigned int nr_y = base_packet.front().size();
 
 #ifndef NDEBUG // check regularity of the previously constructed |base_packet|
     assert((packet_separators.front()-start)==nr_x*nr_y);
     {
-      const auto first_row = // use to find models for each |y| value
-	base_packet.front();
       const KGBElt first_y = y(start);
       auto z=start;
       for (const auto& row : base_packet)
       {
-	assert(kgb.inv_nr(x(z))==kgb.inv_nr(first_x));
+	assert(kgb.inv_nr(x(z))==kgb.inv_nr(first_x)); // each row at same inv
 	auto it = row.wcbegin(), f_it=first_row.wcbegin();
-	for (unsigned j=0; j<nr_y; ++j,++z,++it,++f_it)
+	for (unsigned j=0; j<nr_y; ++j,++z,++it,++f_it) // traverse a row
 	{
 	  assert(x(z)==row.front().x()); // |x|'s are constant in row, and match
 	  assert(y(z)==first_y+j);   //  the |y|s are consecutive
-	  assert(it->x()==x(z)); // |x| values from |base_packet| and |info| match
+	  assert(it->x()==x(z)); // |x| values from |base_packet| & |info| match
 	  assert(it->gamma_lambda()==f_it->gamma_lambda()); // alignment
 	}
       }
@@ -902,7 +903,7 @@ common_block::common_block // full block constructor
 #endif
 
     for (weyl::Generator s=0; s<our_rank; ++s)
-    { // generate new |StandardReprMod| valued from |base_packet| using |s| links
+    { // generate new |StandardReprMod| values from |base_packet| using |s| links
       std::vector<block_fields>& tab_s = data[s]; // we will store links here
       tab_s.resize(size()); // ensure enough slots for now
 
@@ -918,12 +919,11 @@ common_block::common_block // full block constructor
 
       { // if leading to a fresh involution, compute model values |crosses|
 	// respectively for |Cayleys|, both for their |gamma_lambda()| only
-	;
 	if (cross_new_involution)
-	  for (const auto& srm : base_packet.front())
+	  for (const auto& srm : first_row)
 	    crosses.push_back(ctxt.cross(s,srm));
 	else if (is_real)
-	  for (const auto& srm : base_packet.front())
+	  for (const auto& srm : first_row)
 	    if (ctxt.is_parity(s,srm)) // then do Cayley
 	    { // looking only for |y| values, so just one Cayley descent suffices
 	      auto sz = ctxt.down_Cayley(s,srm);
@@ -940,17 +940,16 @@ common_block::common_block // full block constructor
 	  LL new_packet;
 	  for (const auto& row : base_packet)
 	  {
-	    const KGBElt x =
-	      ctxt.cross(s,row.front()).x(); // this is all we use from |row|
+	    // we need |row| only to generate the constant |x| value for new row
+	    const KGBElt x = ctxt.cross(s,row.front()).x();
 	    x_seen.insert(x);
 	    auto& packet_row = *new_packet.emplace_back();
 
 	    KGBElt y = y_count; // start at first new |y| for each |x|
-	    for (const auto& srm : crosses)
+	    for (const auto& srm : crosses) // from which we use |gamlam| parts
 	    { // inside the loop |y| is also incremented
-	      const auto gamma_lambda = srm.gamma_lambda();
-	      auto &sz =
-		*packet_row.push_back(StandardReprMod::build(rc,x,gamma_lambda));
+	      auto &sz = *packet_row.push_back
+		(StandardReprMod::build(rc,x,RatWeight(srm.gamma_lambda())));
 	      const auto h = srm_hash.match(sz);
 	      assert (h==info.size()); // must be new; |z_pool| and |info| synced
 	      ndebug_use(h);
@@ -974,16 +973,16 @@ common_block::common_block // full block constructor
 	  }
 
 	cur = start; // back up for setting descent status
-	if (is_real) // in this case (only), status depends on |y|
+	if (is_real) // in this case (only), status depends on |y|, but not |x|
 	{ const auto parity = // supposing |y| says "parity", which type is it?
 	      is_type1 ? DescentStatus::RealTypeI : DescentStatus::RealTypeII
 	    , nonparity = DescentStatus::RealNonparity;
-	  for (const auto& row : base_packet) // actually |x| is irrelevant
+	  for (const auto& row : base_packet) // but |x| is irrelevant
 	    for (const auto& z : row)
 	      info[cur++].descent.set(s,
 				      ctxt.is_parity(s,z) ? parity : nonparity);
 	}
-	else
+	else // fill each row with a constant descent status depending on |x|
 	  for (unsigned i=0; i<nr_x; ++i)
 	  {
 	    auto stat = ctxt.status(s,x(cur));
@@ -1026,11 +1025,10 @@ common_block::common_block // full block constructor
 	    auto& packet_row = *new_packet.emplace_back();
 
 	    KGBElt y = y_count; // start at first new |y| for each |x|
-	    for (auto srm : Cayleys) // distinct new |y|s
+	    for (const auto& srm : Cayleys) // distinct new |y|s
 	    { // inside the loop |y| is also incremented
-	      const auto gamma_lambda = srm.gamma_lambda();
-	      auto& new_srm =
-		*packet_row.push_back(StandardReprMod::build(rc,x,gamma_lambda));
+	      auto& new_srm = *packet_row.push_back
+		(StandardReprMod::build(rc,x,RatWeight(srm.gamma_lambda())));
 	      const auto h = srm_hash.match(new_srm);
 	      assert (h==info.size()); // must be new; |z_pool| and |info| synced
 	      ndebug_use(h);
@@ -1082,7 +1080,7 @@ common_block::common_block // full block constructor
     packet_separators.pop();
   }
   while (not packet_separators.empty());
-  // end of step 4
+  // end of step 4: everything is generated, just need some wrapping up
 
   highest_x = last(x_seen); // to be sure; length need not increase with |x|
   highest_y = y_count-1; // set highest occurring |y| value, for |ysize|
@@ -1104,7 +1102,7 @@ common_block::common_block // full block constructor
 
 common_block::common_block // partial block constructor
     (const repr::common_context& ctxt,
-     sl_list<StandardReprMod>& elements)
+     std::vector<StandardReprMod> elements)
   : Block_base(ctxt.subsys().rank())
   , rc(ctxt.rc()) // copy reference to longer living |Rep_context| object
   , simply_integrals(ctxt.simply_integrals())
@@ -1114,64 +1112,60 @@ common_block::common_block // partial block constructor
   , highest_y(0) // defined when generation is complete
   , generated_as_full_block(false)
 {
-  info.reserve(elements.size());
+  assert(not elements.empty());
   const auto& kgb = rc.kgb();
-  const auto& i_tab = involution_table();
   const auto& int_sys = ctxt.subsys();
 
   Block_base::dd = // integral Dynkin diagram, converted from dual side
     DynkinDiagram(int_sys.Cartan_matrix().transposed());
 
-  // a type to represent |rho+gamma-lambda| values, increasing
-  using y_list = sl_list<RatWeight>;
-  struct inv_y_data
-  {
-    y_list list; unsigned long offset;
-    inv_y_data() : list(), offset(-1) {}
-  };
-
-  std::vector<inv_y_data> y_table (i_tab.size());
-  {
-    for (const auto& srm : elements)
-    { const KGBElt x = srm.x();
-      if (x>highest_x)
-	highest_x=x;
-      auto gamlam = srm.gamma_lambda();
-      auto& loc = y_table[kgb.inv_nr(x)].list;
-      auto it = std::lower_bound(loc.cbegin(),loc.cend(),gamlam);
-      if (it==loc.end() or gamlam < *it) // only insert when |gamlam| new
-	loc.insert(it,gamlam);
-    }
-
-    for (InvolutionNbr i_x=y_table.size(); i_x-->0; )
-    {
-      y_table[i_x].offset = highest_y;
-      highest_y += y_table[i_x].list.size();
-    }
-    -- highest_y; // one less than the number of distinct |y| values
-  }
-
-  elements.sort // pre-sort by |x| ensures descents precede when setting lengths
+  // pre-sort by |x|, will also ensure any descents precede when setting lengths
+  std::sort(elements.begin(),elements.end(),
     ([](const StandardReprMod& a, const StandardReprMod& b)
-       { return a.x()<b.x(); } );
+    { return a.x()<b.x(); } ));
 
-  for (const auto& srm : elements) // find its $(x,y)$ pair and extend |info|
-  { const KGBElt x = srm.x();
-    const inv_y_data& slot = y_table[kgb.inv_nr(x)];
-    auto y = slot.offset;
-    for (auto it = slot.list.begin(); not slot.list.at_end(it); ++it,++y)
-      if (*it == srm.gamma_lambda())
-	break;
-    assert(y-slot.offset<slot.list.size()); // should have found it
-    info.emplace_back(x,y); // for now leave descent status unset, |length==0|
-    srm_hash.match(srm);
-  }
+  // set |srm_hash| in current order so |lookup| method can be used below
+  z_pool = std::move(elements);
+  srm_hash.reconstruct();
+
+  { // now set |y| fields, |highest_x| and |highest_y|, and |Block_base::info|
+    highest_x = z_pool.back().x();
+    simple_list<Block_base::EltInfo> info_list; // to gather in reverse order
+    auto it = z_pool.crbegin(); // we shall run backwards through |z_pool|
+    do
+    { // |it| gets advanced at least once in the do-while loop inside the body
+      const auto start_it = it; // we shall run over tau packet of |x|s again
+      const auto packet_nr = kgb.packet_nr(start_it->x());
+      sl_list<RatWeight> list; // all |gamma_lambda| values found this packet
+
+      // traverse tau packet decreasingly, collecting values for |list|
+      do list.push_back(it->gamma_lambda());
+      while (++it != z_pool.crend() and kgb.packet_nr(it->x())==packet_nr);
+
+      list.sort();
+      list.unique();
+
+      auto nr_ys = list.size();
+      for (auto ita=start_it; ita!=it; ++ita) // rerun over z_pool in packet
+      { const auto x = ita->x();
+	auto y=highest_y;
+	for (auto it = list.begin(); not list.at_end(it); ++it,++y)
+	  if (*it == ita->gamma_lambda())
+	    break;
+	assert(y<highest_y+nr_ys); // should have found it
+	info_list.emplace_front(x,y); // leave descent status unset, |length==0|
+      }
+      highest_y += nr_ys;
+    }
+    while (it != z_pool.crend());
+    Block_base::info = std::move(info_list).to_vector();
+  } // setting |y| fields
 
   // allocate link fields with |UndefBlock| entries
-  data.assign(int_sys.rank(),std::vector<block_fields>(elements.size()));
+  data.assign(int_sys.rank(),std::vector<block_fields>(z_pool.size()));
 
-  assert(info.size()==elements.size());
-  auto it = elements.cbegin();
+  assert(info.size()==z_pool.size());
+  auto it = z_pool.cbegin();
   for (BlockElt i=0; i<info.size(); ++i,++it)
   {
     EltInfo& z = info[i];
@@ -1264,6 +1258,8 @@ common_block::common_block // partial block constructor
     } // |for (s)|
   } // |for (i)|
 
+  // for non-integral blocks, length is not always monotonic with |x| values
+  // since we want order to be by block length first, sorting is necessary
   sort();  // finally sort by (freshly computed) |length|, then |x|, then |y|
 
 } // |common_block::common_block|, partial block version
@@ -1397,50 +1393,27 @@ RankFlags permute(RankFlags in, const Permutation& pi)
 }
 
 void check_sub_block
-  (const common_block& sub,
-   const BlockEltList& embed, const Permutation& simple_pi,
-   const common_block& block)
+  (const common_block& sub, const BlockEltList& embed, const common_block& block)
 {
   for (BlockElt z=0; z<sub.size(); ++z)
   {
     assert(sub.length(z) == block.length(embed[z]));
-    assert(sub.descent(z).permuted(simple_pi)==block.descent(embed[z]));
+    assert(sub.descent(z)==block.descent(embed[z]));
     for (weyl::Generator s=0; s<block.rank(); ++s)
       if (sub.cross(s,z)!=UndefBlock)
-	assert(embed[sub.cross(s,z)]==block.cross(simple_pi[s],embed[z]));
+	assert(embed[sub.cross(s,z)]==block.cross(s,embed[z]));
   }
 }
 #endif
 
-Permutation induced
-  (const Permutation& pi, const ext_gens& ins, const ext_gens& outs)
-{
-  assert(ins.size()==outs.size());
-  std::vector<weyl::Generator> orig(pi.size());
-  for (unsigned int i=0; i<outs.size(); ++i)
-  { const auto& orbit = outs[i];
-    orig[orbit.s0] = i;
-    if (orbit.type!=ext_gen::one)
-      orig[orbit.s1] = i;
-  }
-  Permutation result; result.reserve(ins.size());
-  for (const auto& orbit : ins)
-  {
-    result.push_back(orig[pi[orbit.s0]]);
-    if (orbit.type!=ext_gen::one)
-      assert(orig[pi[orbit.s1]]==result.back());
-  }
-  return result;
-}
-
 // integrate an older partial block, with mapping of elements
 void common_block::swallow
-(common_block&& sub, const repr::block_modifier& bm, const BlockEltList& embed,
+(common_block&& sub, const RatWeight& shift, const BlockEltList& embed,
    KL_hash_Table* KL_pol_hash, ext_KL_hash_Table* ext_KL_pol_hash)
-// note: our elements are links are not touched, so coordinates irrelevant here
+// note: our elements and links are not touched, so coordinates irrelevant here
 {
 #ifndef NDEBUG
-  check_sub_block(sub,embed,bm.simple_pi,*this);
+  check_sub_block(sub,embed,*this);
 #endif
   BruhatOrder&& Bruhat = std::move(sub).Bruhat_order(); // generate for pilfering
   for (BlockElt z=0; z<sub.size(); ++z)
@@ -1471,21 +1444,16 @@ void common_block::swallow
     auto& sub_eblock = data.eblock;
     RatWeight block_shift = data.shift; // take a copy to be modified
     assert(sub.is_integral_orthogonal(block_shift));
-    assert(sub.is_integral_orthogonal(bm.shift));
-    block_shift += bm.shift;
+    assert(sub.is_integral_orthogonal(shift));
+    block_shift += shift;
     assert(ic.is_delta_fixed(block_shift));
-    assert(W.conjugate(rd,bm.w,delta)==delta); // we need commutation here
-    rd.act(W.word(bm.w),block_shift); // make shift in "our" attitude
     assert(is_integral_orthogonal(block_shift));
     auto& eblock = // find/create |ext_block|
       extended_block(block_shift,delta,ext_KL_pol_hash);
     for (unsigned int n=0; n<sub_eblock.size(); ++n)
       assert(eblock.is_present(embed[sub_eblock.z(n)]));
     // transfer computed KL data:
-    eblock.swallow(std::move(sub_eblock), embed,
-		   induced(bm.simple_pi,
-			   sub_eblock.folded_generators(),
-			   eblock.folded_generators()));
+    eblock.swallow(std::move(sub_eblock), embed);
   }
 #endif
 } // |common_block::swallow|
@@ -1506,7 +1474,7 @@ bool elt_info_less (const Block_base::EltInfo& a,const Block_base::EltInfo& b)
   return a.y<b.y; // ctors made numeric order match |gamma_lambda()| comparison
 }
 
-void common_block::sort()
+void common_block::sort ()
 {
   Permutation ranks = // standardization permutation, to be used for reordering
     permutations::standardization(info.begin(),info.end(),elt_info_less);

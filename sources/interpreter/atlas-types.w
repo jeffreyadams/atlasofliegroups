@@ -2039,7 +2039,11 @@ format that can also be used on input for the $1\times1$ case: \.{[[3]]}.
 version of the root datum. (What is usually called the ``folded'' diagram has a
 dual construction and is different, but it does not interest us here.) Since we
 use this only when the distinguished involution is the one defining our inner
-class, we use an argument of type |InnerClass|.
+class, we use an argument of type |InnerClass|. The method
+|InnerClass::cofolded_datum| called here is inlined in \.{innerclass.h}, and it
+relegates the actual work in several steps (the last of which is the
+|InnerClass::cofold_data| constructor) to the functions |rootdata::fold_orbits|
+and |rootdata::cofold| that are defined in \.{rootdata.cp}.
 
 @< Local function def...@>=
 void cofolded_wrapper(eval_level l)
@@ -3617,24 +3621,26 @@ connected complex reductive group; the corresponding Atlas class is called
 @*2 Class definition.
 %
 A |RealReductiveGroup| object is dependent upon an |InnerClass|, to which it
-stores a reference. In \.{atlas} a |real_form_value| is an independent value, so
-we must make sure that |InnerClass| pointed to by its |RealReductiveGroup|
-cannot disappear before it does. The easiest way to do this is to place an
-|shared_inner_class| pointer |ic_ptr| inside the |real_form_value|.
-Since that data can be accessed from inside the |RealReductiveGroup|, we shall
-mostly mention the |ic_ptr| with the purpose of accessing its
-|interface| and |dual_interface| fields. They however also serve for testing
-(by pointer equality) whether two real forms are in the same inner class.
+stores a reference. Users can handle a |real_form_value| as an independent
+value, so we must make sure that |InnerClass| pointed to by its
+|RealReductiveGroup| cannot disappear before it does. The easiest way to do this
+is to place an |shared_inner_class| pointer |ic_ptr| inside the
+|real_form_value|. Since that data can be accessed from inside the
+|RealReductiveGroup| when needed by its methods, explicit mention of |ic_ptr|
+only happens for the purpose of accessing its |interface| and |dual_interface|
+fields. But this field also serves for testing (by pointer equality) whether two
+real forms are in the same inner class.
 
 This class also serves to store persistent data related to the real form, in
 values of type |KhatContext| and |Rep_table|. In order to avoid overhead at
-construction, we lazily construct these tables, storing only pointer, which will
-only be assigned on first use. These fields are marked mutable, so that we do
-not have to do copy-on-write just to add the table (which would be silly, as
+construction, we lazily construct these tables, storing only pointers, which
+will only be assigned on first use. These fields are marked mutable, so that we
+do not have to do copy-on-write just to add the table (which would be silly, as
 others might benefit from the addition; anyway we forbid copying of any
-|real_form_value|) or use |non_const_get| to dissimulate our ``destructive''
-intentions. The |val| field itself is |mutable| for similar reasons, notably the
-KGB table gets initialised lazily inside the |RealReductiveGroup|. Another
+|real_form_value|), and can avoid using |non_const_get| to dissimulate our
+``destructive'' intentions. The |val| field itself is |mutable| for similar
+reasons, notably the KGB table gets initialised lazily inside the
+|RealReductiveGroup| and will get filled when any methods used needs it. Another
 advantage of storing pointers to |KhatContext| and |Rep_table| rather than such
 objects, is that it avoids making our header file depend on the header files for
 those objects.
@@ -3671,7 +3677,7 @@ public:
   Rep_table& rt() const;
 private:
   mutable Rep_table* rt_p;
-    // owned pointers, initially |nullptr|, assigned at most once
+    // owned pointer, initially |nullptr|, assigned at most once
 };
 
 @ Like |inner_class_value::build|, the static method |real_form_value::build|
@@ -4828,8 +4834,7 @@ void torus_bits_wrapper(eval_level l)
 @)
   const KGB& kgb=x->rf->kgb();
   TorusPart t = kgb.torus_part(x->val);
-  own_vector result = std::make_shared<vector_value>(lift(t));
-  push_value(std::move(result));
+  push_value(std::make_shared<vector_value>(lift(t)));
 }
 
 @ It is often be more useful to obtain an equivalent value, but in a form that
@@ -6857,13 +6862,11 @@ allow computing a block, whose elements are again given by module parameters.
 Before we define the functions the do that, let us define a common function
 |test_standard| they will use to test a parameter for validity. Even though we
 shall always have a pointer available when we call |test_standard|, we define
-this function to take a reference (requiring us to write a dereferencing at
-each call), because the type of pointer (shared or raw) available is not
-always the same. The reference is of course not owned by |test_standard|. A
-similar test is |test_normal_is_final|, which tests if the parameter will,
-after applying |Rep_table::normalise|, satisfy the |is_final| predicate.
-When these functions fail, they try to be specific about what condition fails,
-in terms of the situation before applying |normalise|
+this function to take a reference (requiring us to write a dereferencing at each
+call), because the type of pointer (shared or raw) available is not always the
+same. The reference is of course not owned by |test_standard|. A similar test is
+|test_final|, which tests if the parameter satisfies the |is_final| predicate.
+When these functions fail, they try to be specific about what condition fails.
 
 @< Local function def...@>=
 void test_standard(const module_parameter_value& p, const char* descr)
@@ -6875,9 +6878,7 @@ void test_standard(const module_parameter_value& p, const char* descr)
 }
 @)
 void test_final(const K_type_value& p, const char* descr)
-{ if (p.rc().is_final(p.val))
-    return;
-  std::string reason;
+{ std::string reason;
   if (not p.rc().is_standard(p.val))
     reason = "not standard";
   if (not p.rc().is_dominant(p.val))
@@ -6888,6 +6889,8 @@ void test_final(const K_type_value& p, const char* descr)
     reason = "not semifinal";
   else if (not p.rc().is_normal(p.val)) // this predicate must come last
     reason = "not normal";
+  else if (p.rc().is_final(p.val))
+    return; // success!
   else throw logic_error("Unknown obstruction to K-type finality");
   std::ostringstream os; p.print(os << descr << ":\n  ");
 @/os << "\n  K-type is " << reason;
@@ -6895,16 +6898,19 @@ void test_final(const K_type_value& p, const char* descr)
 }
 void test_final(const module_parameter_value& p, const char* descr)
 { std::string reason;
-  bool OK = p.rc().is_dominant(p.val);
-  if (not OK)
+  if (not p.rc().is_standard(p.val))
+    reason = "not standard";
+  if (not p.rc().is_dominant(p.val))
     reason = "not dominant";
-  else if (not (OK=p.rc().is_normal(p.val)))
-    reason = "not normal";
-  else if (not(OK = p.rc().is_nonzero(p.val)))
+  else if (not p.rc().is_nonzero(p.val))
     reason = "zero";
-  else if (not(OK = p.rc().is_semifinal(p.val)))
+  else if (not p.rc().is_semifinal(p.val))
     reason = "not semifinal";
-  else return; // nothing to report
+  else if (not p.rc().is_normal(p.val)) // this predicate must come last
+    reason = "not normal";
+  else if (p.rc().is_final(p.val))
+    return; // success!
+  else throw logic_error("Unknown obstruction to Param finality");
   std::ostringstream os; p.print(os << descr << ":\n  ");
 @/os << "\n  Parameter is " << reason;
   throw runtime_error(os.str());
@@ -6916,7 +6922,9 @@ of the \.{full\_block} command in the \.{Fokko} program.
 @< Local function def...@>=
 void print_param_block_wrapper(eval_level l)
 { own_module_parameter p = get_own<module_parameter_value>();
-  test_standard(*p,"Cannot generate block");
+  test_standard(*p,"Cannot generate block for parameter");
+  p->rc().make_dominant(p->val);
+  test_final(*p,"Cannot generate block for parameter");
   auto srm = StandardReprMod::mod_reduce(p->rc(),p->val);
   common_context ctxt(p->rc(),srm.gamma_lambda());
   blocks::common_block block (ctxt,srm);
@@ -6930,7 +6938,8 @@ void print_param_block_wrapper(eval_level l)
 @)
 void print_c_block_wrapper(eval_level l)
 { own_module_parameter p = get_own<module_parameter_value>();
-  test_standard(*p,"Cannot generate block");
+  test_standard(*p,"Cannot generate common block");
+  p->rc().make_dominant(p->val);
   BlockElt init_index; // will hold index in the block of the initial element
   repr::block_modifier bm;
   blocks::common_block& block = p->rt().lookup_full_block(p->val,init_index,bm);
@@ -6963,10 +6972,10 @@ void print_c_block_wrapper(eval_level l)
 void print_part_param_block_wrapper(eval_level l)
 { own_module_parameter p = get_own<module_parameter_value>();
   test_standard(*p,"Cannot generate block");
+  p->rc().make_dominant(p->val);
   auto srm = StandardReprMod::mod_reduce(p->rc(),p->val);
   common_context ctxt(p->rc(),srm.gamma_lambda());
-  auto interval = p->rt().Bruhat_below(ctxt,srm);
-  blocks::common_block block(ctxt,interval);
+  blocks::common_block block(ctxt,p->rt().Bruhat_below(ctxt,srm));
   block.print_to(*output_stream,block.singular(p->val.gamma()));
     // print using involution expressions
   if (l==eval_level::single_value)
@@ -6976,6 +6985,7 @@ void print_part_param_block_wrapper(eval_level l)
 void print_pc_block_wrapper(eval_level l)
 { own_module_parameter p = get_own<module_parameter_value>();
   test_standard(*p,"Cannot generate block");
+  p->rc().make_dominant(p->val);
   BlockElt init_index; // will hold index in the block of the initial element
   repr::block_modifier bm;
   blocks::common_block& block = p->rt().lookup(p->val,init_index,bm);
@@ -7010,7 +7020,8 @@ value returned~$-1$.
 @< Local function def...@>=
 void common_block_wrapper(eval_level l)
 { own_module_parameter p = get_own<module_parameter_value>();
-  test_standard(*p,"Cannot generate block");
+  test_standard(*p,"Cannot generate common block");
+  p->rc().make_dominant(p->val);
   if (l==eval_level::no_value)
     return;
 @)
@@ -7048,7 +7059,8 @@ block |lookup| function); this avoids generating the full
 @< Local function def...@>=
 void partial_common_block_wrapper(eval_level l)
 { own_module_parameter p = get_own<module_parameter_value>();
-  test_standard(*p,"Cannot generate block");
+  test_standard(*p,"Cannot generate partial block");
+  p->rc().make_dominant(p->val);
   if (l==eval_level::no_value)
     return;
 @)
@@ -7080,7 +7092,7 @@ void partial_common_block_wrapper(eval_level l)
 @< Local function def...@>=
 void param_length_wrapper(eval_level l)
 { shared_module_parameter p = get<module_parameter_value>();
-  test_standard(*p,"Cannot determine block for parameter length");
+  test_standard(*p,"Parameter length only defined for standard parameters");
   if (l!=eval_level::no_value)
     push_value(std::make_shared<int_value>(p->rt().length(p->val)));
 }
@@ -7092,6 +7104,7 @@ block on the fly.
 void block_Hasse_wrapper(eval_level l)
 { own_module_parameter p = get_own<module_parameter_value>();
   test_standard(*p,"Cannot generate block");
+  p->rc().make_dominant(p->val);
   if (l==eval_level::no_value)
     return;
 @)
@@ -7131,6 +7144,7 @@ list, a matrix of KL-polynomial indices, and a list of polynomials (as vectors).
 void KL_block_wrapper(eval_level l)
 { own_module_parameter p = get_own<module_parameter_value>();
   test_standard(*p,"KL_block requires a standard parameter");
+  p->rc().make_dominant(p->val);
   if (l==eval_level::no_value)
     return;
 @)
@@ -7261,6 +7275,7 @@ indices, and a list of polynomials (as vectors).
 void partial_KL_block_wrapper(eval_level l)
 { own_module_parameter p = get_own<module_parameter_value>();
   test_standard(*p,"partial_KL_block requires a standard parameter");
+  p->rc().make_dominant(p->val);
   if (l==eval_level::no_value)
     return;
 @)
@@ -7316,6 +7331,7 @@ that part of the computation altogether.
 void dual_KL_block_wrapper(eval_level l)
 { own_module_parameter p = get_own<module_parameter_value>();
   test_standard(*p,"Cannot generate block");
+  p->rc().make_dominant(p->val);
   if (l==eval_level::no_value)
     return;
 @)
@@ -7406,6 +7422,7 @@ export that.
 void param_W_graph_wrapper(eval_level l)
 { own_module_parameter p = get_own<module_parameter_value>();
   test_standard(*p,"Cannot generate block");
+  p->rc().make_dominant(p->val);
   if (l==eval_level::no_value)
     return;
 @)
@@ -7430,6 +7447,7 @@ void param_W_graph_wrapper(eval_level l)
 void param_W_cells_wrapper(eval_level l)
 { own_module_parameter p = get_own<module_parameter_value>();
   test_standard(*p,"Cannot generate block");
+  p->rc().make_dominant(p->val);
   if (l==eval_level::no_value)
     return;
 @)
@@ -7600,6 +7618,11 @@ void default_extend_wrapper(eval_level l)
 when shifted to a different infinitesimal character |gamma| produces an extended
 parameter opposite to the default extensions at |gamma|.
 
+The free function |ext_block::shifted_default_extension| that computes the
+shifted version of the default extension of |p->val| just applies the shift
+directly into the |ext_block::ext_param| that it builds; it is so simple that it
+is actually inlined in the file \.{ext\_block.h}.
+
 @< Local function def...@>=
 void shift_flip_wrapper(eval_level l)
 {
@@ -7613,9 +7636,14 @@ void shift_flip_wrapper(eval_level l)
     throw runtime_error@|("Involution does not fix rational weight");
   if (not ((1-delta)*p->val.gamma().numerator()).is_zero())
     throw runtime_error@|("Involution does not fix infinitesimal character");
+  const WeightInvolution& theta =
+    p->rf->val.innerClass().matrix(p->rf->kgb().involution(p->val.x()));
+  auto shift = gamma->val - p->val.gamma();
+  if (not (theta*shift+shift).is_zero())
+    throw runtime_error@|("Shift amount is not in -1 eigenspace of theta");
+@)
   if (l==eval_level::no_value)
     return;
-@)
   repr::Ext_rep_context ctxt(rc,delta);
   auto E = ext_block::shifted_default_extension(ctxt,p->val,gamma->val);
   push_value(whether(not ext_block::is_default(E)));
@@ -8350,24 +8378,18 @@ arguments to be final, we apply |finals_for| to |p->val| and sum over any
 
 @< Local function def...@>=
 void deform_wrapper(eval_level l)
-{ own_module_parameter p = get_own<module_parameter_value>();
+{ shared_module_parameter p = get<module_parameter_value>();
+  auto& rt=p->rt();
+  test_standard(*p,"Cannot compute deformation terms");
   if (l==eval_level::no_value)
     return;
 @)
-  auto& rt=p->rt();
-  const auto& rc = p->rc();
 @/SR_poly result;
-  auto finals = rc.finals_for(p->val);
+  auto finals = p->rc().finals_for(p->val);
   for (auto it=finals.begin(); not finals.at_end(it); ++it)
-  {
-    auto& q = it->first;
-    BlockElt q_index; // will hold index of |q| in the block
-    repr::block_modifier bm;
-    auto& block = rt.lookup(q,q_index,bm); // generate partial common block
-    for (auto&& term : rt.deformation_terms(block,q_index,bm,q.gamma()))
-    result.add_term(std::move(term.first),
-                    Split_integer(term.second,-term.second)*it->second);
-  }
+    for (auto&& term: rt.deformation_terms(std::move(it->first)))
+      result.add_term(std::move(term.first),
+                      Split_integer(term.second,-term.second)*it->second);
 
   push_value(std::make_shared<virtual_module_value>(p->rf,std::move(result)));
 }
@@ -8380,30 +8402,24 @@ code here the difference consists mainly of calling the
 involution, so we need to test for that here. If the test fails we report an
 error rather than returning for instance a null module, since a twisted
 deformation formula for a non-fixed parameter makes little sense; the user
-should avoid asking for it. Similarly the twisted variant cannot allow non
-dominant parameters, as this would internally produce an |SR_poly| value with
-non-dominant terms, which should never happen.
+should avoid asking for it. Also, the twisted variant requires a final parameter
+(since adjusting to final may involve flips that in the deformation algorithm
+need to be combined with flips caused by scaling, as done by
+|ext_block::scaled_extended_finalise|, and is left to the caller), so we omit
+the loop over |finals_for(p->val)|.
 
 @< Local function def...@>=
 void twisted_deform_wrapper(eval_level l)
-{ own_module_parameter p = get_own<module_parameter_value>();
+{ shared_module_parameter p = get<module_parameter_value>();
   auto& rt=p->rt();
-  test_standard(*p,"Cannot compute twisted deformation terms");
+  test_final(*p,"Twisted deformation requires final parameter");
   if (not rt.is_delta_fixed(p->val))
     throw runtime_error@|("Parameter not fixed by inner class involution");
-  test_final(*p,"Twisted deformation requires final parameter");
   if (l==eval_level::no_value)
     return;
 @)
-  BlockElt entry_elem;
-  repr::block_modifier bm;
-  auto& block = rt.lookup(p->val,entry_elem,bm);
-    // though by reference, does not change |p->val|
-  auto& eblock = block.extended_block(bm,rt.shared_poly_table());
-@)
-  auto terms = rt.twisted_deformation_terms@|(block,eblock,entry_elem,
-                                             bm,p->val.gamma());
   SR_poly result;
+  auto terms = rt.twisted_deformation_terms(p->val);
   for (auto&& term : terms)
     result.add_term(std::move(term.first),
                     Split_integer(term.second,-term.second));
@@ -8688,7 +8704,6 @@ part of the block.
 @< Local function def...@>=
 void KL_sum_at_s_wrapper(eval_level l)
 { shared_module_parameter p = get<module_parameter_value>();
-  test_standard(*p,"Cannot compute Kazhdan-Lusztig sum");
   test_final(*p,"Cannot compute Kazhdan-Lusztig sum");
   if (l!=eval_level::no_value)
     push_value(std::make_shared<virtual_module_value>@|
@@ -8698,7 +8713,6 @@ void KL_sum_at_s_wrapper(eval_level l)
 void KL_sum_at_s_to_ht_wrapper(eval_level l)
 { int bound = get<int_value>()->int_val();
   shared_module_parameter p = get<module_parameter_value>();
-  test_standard(*p,"Cannot compute Kazhdan-Lusztig sum");
   test_final(*p,"Cannot compute Kazhdan-Lusztig sum");
   repr::level limit = bound>=0 ? bound : -1;
     // negative becomes maximal unsigned value
@@ -8721,7 +8735,6 @@ success.
 @< Local function def...@>=
 void stored_KL_sum_at_s_wrapper(eval_level l)
 { shared_module_parameter p = get<module_parameter_value>();
-  test_standard(*p,"Cannot compute Kazhdan-Lusztig sum");
   test_final(*p,"Cannot compute Kazhdan-Lusztig sum");
   if (l!=eval_level::no_value)
   {
@@ -8744,7 +8757,6 @@ void timed_KL_sum_at_s_to_ht_wrapper(eval_level l)
 { auto period = get<int_value>()->long_val();
   int bound = get<int_value>()->int_val();
   shared_module_parameter p = get<module_parameter_value>();
-  test_standard(*p,"Cannot compute Kazhdan-Lusztig sum");
   test_final(*p,"Cannot compute Kazhdan-Lusztig sum");
   if (l==eval_level::no_value)
     return;
@@ -8782,7 +8794,8 @@ of) the block of~$x$.
 @< Local function def...@>=
 void stored_KL_Q_wrapper(eval_level l)
 { own_module_parameter p = get_own<module_parameter_value>();
-  test_standard(*p,"Cannot compute Kazhdan-Lusztig Q polynomials");
+  test_standard(*p,"Cannot generate block for Kazhdan-Lusztig Q polynomials");
+  p->rc().make_dominant(p->val);
   if (l!=eval_level::no_value)
   {
     if (p->rt().has_KL_Q_column(p->val))
@@ -8847,16 +8860,12 @@ equal-rank, they do not require twisted counterparts.
 @< Local function def...@>=
 void twisted_KL_sum_at_s_wrapper(eval_level l)
 { shared_module_parameter p = get<module_parameter_value>();
-  test_standard(*p,"Cannot compute Kazhdan-Lusztig sum");
   test_final(*p,"Cannot compute Kazhdan-Lusztig sum");
-  auto sr=p->val; // take a copy
-  p->rc().make_dominant(sr);
-    // |is_delta_fixed| and |twisted_KL_column_at_s| like this
-  if (not p->rc().is_delta_fixed(sr))
+  if (not p->rc().is_delta_fixed(p->val))
     throw runtime_error@|("Parameter not fixed by inner class involution");
   if (l!=eval_level::no_value)
     push_value (std::make_shared<virtual_module_value>@|
-      (p->rf,p->rt().twisted_KL_column_at_s(sr)));
+      (p->rf,p->rt().twisted_KL_column_at_s(p->val)));
 }
 
 @ Here is a function to directly access a stored Kazhdan-Lusztig polynomial; no
@@ -8868,7 +8877,7 @@ it was not already done before.
 void KL_column_wrapper(eval_level l)
 { own_module_parameter p = get_own<module_parameter_value>();
   test_standard(*p,"Cannot compute Kazhdan-Lusztig column");
-  test_final(*p,"Cannot compute Kazhdan-Lusztig column");
+  p->rc().make_dominant(p->val);
   if (l==eval_level::no_value)
     return;
 @)
@@ -8898,7 +8907,6 @@ void KL_column_wrapper(eval_level l)
 void external_twisted_KL_sum_at_s_wrapper(eval_level l)
 { shared_matrix delta = get<matrix_value>();
   shared_module_parameter p = get<module_parameter_value>();
-  test_standard(*p,"Cannot compute Kazhdan-Lusztig sum");
   test_final(*p,"Cannot compute Kazhdan-Lusztig sum");
   test_compatible(p->rc().inner_class(),delta);
   if (not p->rc().is_fixed(p->val,delta->val))
@@ -8957,7 +8965,7 @@ imaginary reflections being applied (the former might produce one or two
 contributions from a Hecht-Schmid identity, the latter might remove a
 contribution). Since we handle failure of dominance and of finality for
 $K$-types anyway, we need only require the argument parameter to satisfy
-|is_standard| here. The function |extended_restrict_to_K| in the
+|is_standard| here. The function |extended_scale_to_0| in the
 module \\{ext\_block} does the actual work.
 
 @< Local function def...@>=
@@ -8973,7 +8981,7 @@ void K_type_pol_extended_wrapper(eval_level l)
   if (l==eval_level::no_value)
     return;
 @)
-  auto result = @;ext_block::extended_restrict_to_K(rc,p->val,delta->val);
+  auto result = @;ext_block::extended_scale_to_0(rc,p->val,delta->val);
   push_value (std::make_shared<K_type_pol_value>(p->rf,std::move(result)));
 }
 
@@ -9299,6 +9307,22 @@ void W_cells_wrapper(eval_level l)
   push_value(std::move(cells));
 }
 
+@* Installing coercions.
+%
+We install here all coercions related to specific Atlas types that are defined.
+
+@< Install coercions @>=
+{
+  coercion(str_type,Lie_type_type,"LT",Lie_type_coercion);
+  coercion(ic_type,rd_type,"RdIc",inner_class_to_root_datum_coercion);
+  coercion(rf_type,ic_type,"IcRf",real_form_to_inner_class_coercion);
+  coercion(rf_type,rd_type,"RdRf",real_form_to_root_datum_coercion);
+  coercion(int_type,split_type,"SpI",int_to_split_coercion);
+  coercion(int_int_type,split_type,"Sp(I,I)",pair_to_split_coercion);
+  coercion(KType_type,KTypePol_type,"KpolK",K_type_to_poly);
+  coercion(param_type,param_pol_type,"PolP",param_to_poly);
+}
+
 
 @* Test functions.
 %
@@ -9308,7 +9332,8 @@ discarded after the output is produced; our functions will typically return a
 $0$-tuple. This is probably not a desirable state of affairs, but in \.{Fokko}
 it is no different (the corresponding commands are defined in \.{realmode.cpp}
 and in \.{test.cpp} which hardly has any persistent data) so for the moment it
-should not be so bad.
+should not be so bad. The command names in this section are those used in
+the \.{Fokko} program, and whose output we are reproducing here.
 
 @ The \.{realweyl} and \.{strongreal} commands require a real form and a
 compatible Cartan class.
@@ -9615,23 +9640,36 @@ install_function(print_KL_list_wrapper,@|"print_KL_list","(Block->)");
 install_function(print_W_cells_wrapper,@|"print_W_cells","(Block->)");
 install_function(print_W_graph_wrapper,@|"print_W_graph","(Block->)");
 
-@* Installing coercions.
+@* Statistics reporting.
 %
-Finally we collect here all coercions related to specific Atlas types.
+We gather here functions that may help atlas developers understand the status of
+internal storage that is otherwise hidden from the user.
 
-@< Install coercions @>=
-{
-  coercion(str_type,Lie_type_type,"LT",Lie_type_coercion);
-  coercion(ic_type,rd_type,"RdIc",inner_class_to_root_datum_coercion);
-  coercion(rf_type,ic_type,"IcRf",real_form_to_inner_class_coercion);
-  coercion(rf_type,rd_type,"RdRf",real_form_to_root_datum_coercion);
-  coercion(int_type,split_type,"SpI",int_to_split_coercion);
-  coercion(int_int_type,split_type,"Sp(I,I)",pair_to_split_coercion);
-  coercion(KType_type,KTypePol_type,"KpolK",K_type_to_poly);
-  coercion(param_type,param_pol_type,"PolP",param_to_poly);
+@ It is interesting to know the distribution of block sizes, so we export a
+histogram.
+
+@< Local function def...@>=
+void block_statistics_wrapper(eval_level l)
+{ shared_real_form rf= get<real_form_value>();
+@)
+  auto freq = rf->rt().block_frequencies();
+  own_row result = std::make_shared<row_value>(0);
+  for (size_t i=1; i<freq.size(); ++i)
+    if (freq[i]>0)
+    {
+      int_Vector entry(2);
+      entry[0] = i;
+      entry[1] = freq[i];
+      result->val.push_back(std::make_shared<vector_value>(std::move(entry)));
+    }
+  push_value(std::move(result));
 }
 
+@ As usual we must not forget to install the wrappers.
 
+@< Install wrapper functions @>=
+install_function(block_statistics_wrapper,@|"block_statistics"
+                ,"(RealForm->[vec])");
 
 @* Index.
 

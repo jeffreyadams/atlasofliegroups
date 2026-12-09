@@ -42,7 +42,7 @@ RatNum frac_eval(const RootDatum& rd, RootNbr i, const RatWeight& gamma)
 }
 
 using level_pair = std::pair<RootNbr,RatNum>;
-using level_list = containers::sl_list<level_pair>;
+using level_list = sl_list<level_pair>;
 
 /* Put minima in front retaining relative order; return iterator to remainder
 
@@ -116,8 +116,8 @@ RootNbrSet wall_set
   for (RootNbr i=0; i<rd.numRoots(); ++i)
     levels.emplace_back(i,frac_eval(rd,i,gamma));
 
-  RootNbrSet result(rd.numRoots());
-  on_wall_coroots=result; // make a copy to use the same capacity
+  on_wall_coroots = RootNbrSet(rd.numRoots());
+  RootNbrSet result = on_wall_coroots; // use a copy to get the same capacity
   while (not levels.empty())
   { const auto rest = get_minima(levels);
     unsigned n_min = std::distance(levels.cbegin(),rest);
@@ -137,7 +137,8 @@ RootNbrSet wall_set
   return result;
 } // |wall_set|
 
-// labels for one connected component |comp| of a wall set (nonzero, at least one 1)
+// labels for one connected component |comp| of a wall set
+// (labels are all nonzero, and at least one of them equals 1)
 int_Vector labels_for_component (const RootSystem& rs, const RootNbrSet& comp)
 {
   int_Matrix A(rs.rank(),comp.size());
@@ -183,57 +184,109 @@ sl_list<RootNbr> sorted_by_label (const RootSystem& rs, const RootNbrSet& walls)
   return result;
 } // |sorted_by_label|
 
+// transform |walls| of a complete alcove to walls of fundamental alcove
 WeylWord from_fundamental_alcove (const RootSystem& rs, RootNbrSet& walls)
 {
+#ifndef NDEBUG
   RootNbrSet aside (rs.numRoots());
-  for (const auto& comp : rootdata::components(rs,walls))
-  {
+#endif
+  for (const RootNbrSet& comp : rootdata::components(rs,walls))
+  { // remove from |walls| a root in |comp| whose label is 1
     auto lab = labels_for_component(rs,comp);
     auto it = std::find(lab.begin(),lab.end(),1); // find one label equal to 1
     assert(it!=lab.end());
-    RootNbr special = *std::next(comp.begin(),it-lab.begin());
-    aside.insert(special); walls.remove(special);
+    RootNbr special = // a root in |comp| whose label is 1
+      *std::next(comp.begin(),it-lab.begin());
+#ifndef NDEBUG
+    aside.insert(special);
+#endif
+    walls.remove(special);
   }
   RootNbrList wall_vec (walls.begin(),walls.end());
-  auto list = to_positive_system(rs,wall_vec);
+  auto steps = rootdata::to_positive_system(rs,wall_vec);
 #ifndef NDEBUG
   walls.reset();
   for (RootNbr alpha : wall_vec)
-    assert(rs.is_simple_root(alpha)),walls.insert(alpha);
+  { assert(rs.is_simple_root(alpha));
+    walls.insert(alpha);
+  }
   for (RootNbr beta : aside)
   {
-    for (const auto& p : list)
-      beta = rs.reflected_root(p.second,beta);
+    for (const auto& step : steps)
+      beta = rs.reflected_root(step.second,beta);
     walls.insert(beta);
   }
   assert(walls == rs.fundamental_alcove_walls());
 #else // just make it so without check
   walls = rs.fundamental_alcove_walls();
 #endif
-/* While |list| gives (in its |second| components) the non-simple reflections
+/* While |steps| gives (in its |second| components) the non-simple reflections
    that were applied by |to_positive_system| to the elements of |wall_vec| in
    their original order, we need to go from the fundamental alcove to our
    original alcove by _simple_ reflections. Despite of the opposite direction,
-   those simple reflections are to be applied in the _same_ order: it we started
+   those simple reflections are to be applied in the _same_ order: if we started
    by a reflection for a negative root $r$ and the remainder gave $v\in W$, then
-   $v(-r)$ is a simple root $\alpha$ and reflecting the fundamental alcove first
-   by reflection $s_alpha$ and then applying $v^{-1}$ gets us back to our
-   original alcove (via a different sequence of intermediate alcoves). So if
-   $w=v\after\sigma_r=s_\alpha\after{v}$ moves us toward the fundamental alcove,
-   we want to return a Weyl word for $w^{-1}=v^{-1}\after s_\alpha$. To get the
-   index of the simple root $w(r)$, we use the |first| component in |list|
-   (which tells the position in |wall_vec| that held a negative root), and index
-   the final value of |wall_vec| (which holds the simple root where $r$
-   ultimately ended up) with it. And in a final twist, while we would like to
-   fill |result| from right to left, the use of |push_back| forces is to use the
-   opposite order, and THAT is why we apply |reverse| below.
+   $v$ transforms the positive root $-r$ into a simple root $\alpha$; then
+   reflecting the fundamental alcove first by reflection $s_\alpha$ and then
+   applying $v^{-1}$ gets us back to our original alcove (via a different
+   sequence of intermediate alcoves, if we use the reduced expression that gave
+   us $v$). So if $w=v\after\sigma_r=s_\alpha\after{v}$ moves us toward the
+   fundamental alcove, we want to return a Weyl word for $w^{-1}=v^{-1}\after
+   s_\alpha$. To get the index of the simple root $w(r)$, we use the |first|
+   component in |steps| (which tells the position in |wall_vec| that held a
+   negative root), and index the final value of |wall_vec| (which holds the
+   simple root where $r$ ultimately ended up) with it. We write these generators
+   right-to-left into |result| using an iterator decrepented before each write.
  */
-  list.reverse();
-  WeylWord result; result.reserve(list.size());
-  for (const auto& p : list)
-    result.push_back(rs.simpleRootIndex(wall_vec[p.first]));
+  WeylWord result(steps.size());
+  auto it = result.end();
+  for (const auto& step : steps)
+    *--it = rs.simpleRootIndex(wall_vec[step.first]);
+  assert(it == result.begin());
+  return result;
+} // |from_fundamental_alcove|
+
+TwoRankFlags FA_walls_integral_subset
+  (const RootDatum& rd, const RatWeight& gamma)
+{
+  const RootNbrSet FA_walls = rd.fundamental_alcove_walls();
+  TwoRankFlags result; // this will flag the integrality basis among |FA_walls|
+  unsigned int i=0;
+  for (RootNbr alpha : FA_walls)
+    result.set(i++,
+	       rd.coroot(alpha).dot(gamma.numerator())%gamma.denominator()==0);
+
   return result;
 }
+
+// write integral system for |gamma| as |w|-transform of one of a FA facet
+TwoRankFlags FA_integral_system
+  (const RootDatum& rd, RatWeight gamma, WeylWord& ww)
+{ // find a $W$-conjugate of our simple roots, removing one or more alcove walls
+  RootNbrSet on_wall_subset;
+  RootNbrSet walls = // the walls of the alcove at (a bit dominant of) |gamma|
+    wall_set(rd,gamma,on_wall_subset); // also sets |on_wall_subset| for |gamma|
+  for (const RootNbrSet& comp : rootdata::components(rd,walls))
+  { // remove from |walls| a root in |comp| whose label is 1
+    auto lab = labels_for_component(rd,comp);
+    auto it = std::find(lab.begin(),lab.end(),1); // find one label equal to 1
+    assert(it!=lab.end());
+    walls.remove(*std::next(comp.begin(),it-lab.begin())); // an "affine" wall
+  }
+  // now |walls| bounds a chamber rather than an alcove
+  RootNbrList wall_vec (walls.begin(),walls.end()); // transform to vector
+  auto steps = rootdata::to_positive_system(rd,wall_vec);
+
+  ww = WeylWord(steps.size());
+  // set |w| using the same argument as in |from_fundamental_alcove| above
+  auto it = ww.end();
+  for (const auto& step : steps)
+    *--it = rd.simpleRootIndex(wall_vec[step.first]);
+  assert(it == ww.begin());
+
+  rd.act_inverse(gamma,ww);
+  return FA_walls_integral_subset(rd,gamma);
+} // |FA_integral_system|
 
 /*
   Get fractional parts of wall evaluations, for special point in alcove.

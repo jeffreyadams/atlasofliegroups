@@ -146,14 +146,15 @@ InnerClass::InnerClass
   , Cartan_poset() // poset is extended and populated below
   , d_mostSplit(numRealForms(),0) // values 0 may be increased below
 
-  // DON'T use |tmp_d| as involution below: would store a dangling reference!
+  // DON'T use |tmp_d| as involution below because ultimately |InvolutionTable|
+  // held inside |C_orb| will copy and store the reference passed here
   , C_orb(d_rootDatum,distinguished(),d_Tits_group) // set up bare table
 
   , integral_pool()
   , int_hash(integral_pool)
   , int_table()
 {
-  construct(); // set up |Cartan| data, but only resizes |C_orb|
+  construct(); // sets up |Cartan| data, but only resizes |C_orb|
 }
 
 /*
@@ -1113,6 +1114,48 @@ InnerClass::block_size(RealFormNbr rf, RealFormNbr drf,
   return result;
 }
 
+unsigned int InnerClass::record_integrality(TwoRankFlags integrality)
+{ const auto& rd = root_datum();
+  const RootNbrSet FA_walls = rd.fundamental_alcove_walls();
+  RootNbrSet int_walls(rd.numRoots());
+  for (unsigned int i : integrality)
+    int_walls.insert(FA_walls.n_th(i));
+  // now convert from basis (not positive) to full integral posroot set
+  RootNbrSet integral_poscoroots(rd.numPosRoots());
+  // now convert to positive simple basis for integral co(whence |true|)roots
+  for (auto alpha :
+	 rootdata::additive_closure<true>(rd,int_walls) & rd.posroot_set())
+    integral_poscoroots.insert(rd.posroot_index(alpha));
+  subsystem::integral_datum_entry e(integral_poscoroots);
+  const auto int_nr = int_hash.match(e);
+  if (int_nr==int_table.size()) // then contruct and store |integral_datum_item|
+    int_table.emplace_back(*this,e.int_poscoroots);
+
+  return int_nr;
+} // |InnerClass::record_integrality|
+
+repr::locator InnerClass::FA_locator(unsigned int int_nr)
+{
+  repr::locator loc;
+  loc.int_syst_nr = int_nr;
+  const SubSystem& int_sys = int_table[int_nr].int_system();
+  loc.simp_int.assign // convert |int_sys.simple_roots()| to a list
+    (int_sys.simple_roots().begin(),int_sys.simple_roots().end());
+  loc.simple_pi = Permutation(int_sys.rank(),1);
+  return loc;
+}
+
+repr::codec InnerClass::build_codec(unsigned int int_nr,InvolutionNbr inv) const
+{ const subsystem::integral_datum_item& ide = int_table[int_nr];
+/* If |coroots_matrix| were not provided in |ide|, here is how it was obtained:
+  int_Matrix simple_coroots(ide.int_sys.rank(),rank());
+  for (unsigned i=0; i<simple_coroots.n_rows(); ++i)
+    simple_coroots.set_row(i,ide.int_sys.simple_coroot(i));
+*/
+  return repr::codec(*this,inv,ide.coroots_matrix());
+}
+
+
 subsystem::integral_datum_item& InnerClass::int_item
   (RatWeight gamma, repr::locator& loc)
 {
@@ -1122,27 +1165,29 @@ subsystem::integral_datum_item& InnerClass::int_item
   // start by moving |gamma| closer to origin: into |W| orbit of fundam. alcove
   gamma -= weyl::root_vertex_of_alcove(rd,gamma);
 
-  const auto ww = rd.factor_dominant(gamma.numerator());
+  const WeylWord ww = // to go from |gamma| made dominant to original |gamma|
+    rd.factor_dominant(gamma.numerator()); // this makes |gamma| dominant
 
   // now |gamma| is in the fundamental alcove for |rd|
   // first find the set of integral coroots (for |rd|) of our FA |gamma|
-  RootNbrSet on_wall_subset (rd.numRoots()); // we shall just test each FA wall
+  RootNbrSet on_wall_subset (rd.numRoots()); // encodes a facet of fund. alcove
   for (RootNbr alpha : rd.fundamental_alcove_walls())
   { auto ev = rd.coroot(alpha).dot(gamma.numerator());
-    on_wall_subset.set_to
+    on_wall_subset.set_to // whether |gamma| lies on alcove wall for |alpha|
       (alpha, ev == (rd.is_negroot(alpha) ? -gamma.denominator() : 0));
   }
 
   // now filter out simple reflections in |ww| that are integral when acting
+  // this moves |gamma| away from its place in the FA, but that is not needed
   assert(loc.w==WeylElt()); // start out with identity
   for (auto it=ww.crbegin(); it!=ww.crend(); ++it) // traverse L<-R, as applied
-    { weyl::Generator s=*it;
-      if (gamma.dot_Q(rd.simpleCoroot(s)).denominator()!=1) // skip integrals
-      {
-	W.left_multiply(loc.w,s); // incorporate into |loc.w|
-	rd.simple_reflect(s,gamma.numerator()); // integrality may change
-      }
+  { weyl::Generator s=*it;
+    if (gamma.dot_Q(rd.simpleCoroot(s)).denominator()!=1) // skip integrals
+    {
+      W.left_multiply(loc.w,s); // incorporate into |loc.w|
+      rd.simple_reflect(s,gamma.numerator()); // integrality may change
     }
+  } // now |loc.w| is minimal mapping FA facet to integrality of initial |gamma|
 
   RootNbrSet fundamental_integral_poscoroots(rd.numPosRoots());
   for (auto alpha : additive_closure(rd,on_wall_subset) & rd.posroot_set())
@@ -1152,7 +1197,8 @@ subsystem::integral_datum_item& InnerClass::int_item
   assert(integral_pool.size()==int_table.size());
   loc.int_syst_nr= int_hash.match(e);
   if (loc.int_syst_nr==int_table.size())
-    int_table.emplace_back(*this,e.posroots);
+    // then generate |SubSystem| for int.sys., and store in |InnerClass| table
+    int_table.emplace_back(*this,e.int_poscoroots);
 
   subsystem::integral_datum_item& result = int_table[loc.int_syst_nr];
 
@@ -1161,14 +1207,14 @@ subsystem::integral_datum_item& InnerClass::int_item
   loc.simple_pi = Permutation();
   loc.simple_pi.reserve(int_sys.rank());
   sl_list<RootNbr> images;
-  RootNbrSet im_set(rd.numRoots());
+  RootNbrSet im_set(rd.numRoots()); // image roots as set; this avoids sorting
+
   { auto ww = Weyl_group().word(loc.w);
     for (RootNbr alpha : int_sys.simple_roots())
       { auto beta = rd.permuted_root(ww,alpha);
 	assert(rd.is_posroot(beta)); // |loc.w| perserves integral positivity
 	im_set.insert(*images.push_back(beta));
       }
-    assert(im_set.size()==int_sys.rank());
   }
   assert(im_set.size()==int_sys.rank());
 
@@ -1179,7 +1225,7 @@ subsystem::integral_datum_item& InnerClass::int_item
     loc.simple_pi.push_back(im_set.position(alpha));
 
   return result;
-} // |InnerClass::int_item|
+} // |InnerClass::int_item(gamma,loc)|
 
 repr::codec InnerClass::integrality_codec
   (const RatWeight& gamma, InvolutionNbr inv) const

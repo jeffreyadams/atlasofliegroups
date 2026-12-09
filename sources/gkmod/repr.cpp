@@ -1,7 +1,7 @@
 /*
   This is repr.cpp
 
-  Copyright (C) 2009-2022 Marc van Leeuwen
+  Copyright (C) 2009-2026 Marc van Leeuwen
   part of the Atlas of Lie Groups and Representations
 
   For license information see the LICENSE file
@@ -54,17 +54,14 @@ size_t StandardRepr::hashCode(size_t modulus) const
 StandardReprMod StandardReprMod::mod_reduce
   (const Rep_context& rc, const StandardRepr& sr)
 {
-  KGBElt x = sr.x();
-  auto gam_lam=sr.gamma()-rho(rc.root_datum())-rc.lambda_rho(sr);
-  rc.involution_table().real_unique(rc.kgb().inv_nr(x),gam_lam);
-  return StandardReprMod(x,std::move(gam_lam));
+  return build(rc,sr.x(),sr.gamma() - rho(rc.root_datum()) - rc.lambda_rho(sr));
 }
 
 StandardReprMod StandardReprMod::build
-  (const Rep_context& rc, KGBElt x, RatWeight gam_lam)
+  (const Rep_context& rc, KGBElt x, RatWeight&& gam_lam)
 {
   rc.involution_table().real_unique(rc.kgb().inv_nr(x),gam_lam);
-  return StandardReprMod(x,std::move(gam_lam)); // ctor normalises
+  return StandardReprMod(x,std::move(gam_lam)); // ctor normalizes |gam_lam|
 }
 
 size_t StandardReprMod::hashCode(size_t modulus) const
@@ -98,51 +95,63 @@ codec::codec
       col.block(0,0,col.n_rows(),rank); // chop off part for final zero entries
 }
 
-int_Vector codec::internalise (const RatWeight& gamma) const
+int_Vector codec::internalise (const RatWeight& gamma_lambda) const
 {
-  auto eval = coroots_matrix * gamma.numerator(); // mat * vec -> vec (long)
+  auto eval = // vector of evaluations on the integrally simple coroots
+    coroots_matrix * gamma_lambda.numerator(); // mat * vec -> vec (long)
   if (eval.is_zero())
     return int_Vector(in.n_rows(),0); // maybe save some work here
   for (auto& entry : eval) // denominator was ignored so far; divide by it now
   {
-    assert(entry%gamma.denominator()==0);
-    entry /= gamma.denominator();
+    assert(entry%gamma_lambda.denominator()==0);
+    entry /= gamma_lambda.denominator();
   }
   return in * int_Vector(eval.begin(),eval.end());
 }
 
-// here |gamma| determines alcove |loc|; result set from |srm| at fund. alcove
-Reduced_param Reduced_param::reduce
-  (const Rep_context& rc, StandardReprMod srm, const RatWeight& gamma,
-   locator& loc)
-{ // below |int_item| must set |loc| before argument to |transform| is evaluated
-  InnerClass& ic = rc.inner_class();
-  const auto& integral = ic.int_item(gamma,loc); // completely sets |loc|
-  rc.transform<true>(loc.w,srm); // move |srm| towards fundamental alcove
-  const auto codec = integral.data(rc.kgb().inv_nr(srm.x()));
-  auto evs = codec.internalise(srm.gamma_lambda());
-  unsigned int reduction = 0; // mixed radix representation of remainders
-  for (unsigned int i=0; i<codec.diagonal.size(); ++i)
-  { auto d = codec.diagonal[i];
-    reduction = d*reduction + arithmetic::remainder(evs[i],d);
+// left-append |ww| to the (integral) subsystem transformation recorded in |loc|
+void Rep_context::extend (const WeylWord& ww, locator& loc) const
+{
+  const auto& W = Weyl_group();
+  sl_list<RootNbr>& images = loc.simp_int; // positive generators of the system
+  for (unsigned int i=ww.size(); i-->0; )
+  { weyl::Generator s=ww[i];
+    RootNbr alpha = rd.simpleRootNbr(s);
+    // only incorporate |s| if |alpha| is not in the subsystem:
+    if (std::none_of(images.wcbegin(),images.wcend(),
+		     [alpha](RootNbr im){ return im==alpha; }))
+    {
+      W.left_multiply(loc.w,s);
+      for (auto& im : images)
+	rd.simple_reflect_root(s,im);
+    }
   }
-  return Reduced_param{ srm.x(), loc.int_syst_nr, reduction };
+  Permutation pi = permutations::standardization
+    (images.wcbegin(),images.wcend(),std::less<RootNbr>{});
+  loc.simple_pi.left_mult(pi);
+  images.sort();
 }
 
-// here |loc| determines alcove, and is unchanged; otherwise like |reduce|
-Reduced_param Reduced_param::co_reduce
-  (const Rep_context& rc, StandardReprMod srm, const locator& loc)
-{ rc.transform<true>(loc.w,srm);
-  const auto& integral = rc.inner_class().int_item(loc.int_syst_nr);
-  const auto codec = integral.data(rc.kgb().inv_nr(srm.x()));
-  auto evs = codec.internalise(srm.gamma_lambda());
+Reduced_param Reduced_param::reduce_at_FA
+(const Rep_context& rc, const StandardReprMod& srm, unsigned int int_nr)
+{
+  const codec cdc = // aux object to further reduce |srm| to a |Reduced_param|
+    rc.inner_class().build_codec(int_nr,rc.kgb().inv_nr(srm.x()));
+  int_Vector evs = cdc.internalise(srm.gamma_lambda());
   unsigned int reduction = 0; // mixed radix representation of remainders
-  for (unsigned int i=0; i<codec.diagonal.size(); ++i)
-  { auto d = codec.diagonal[i];
+  for (unsigned int i=0; i<cdc.diagonal.size(); ++i)
+  { auto d = cdc.diagonal[i];
     reduction = d*reduction + arithmetic::remainder(evs[i],d);
   }
-  return Reduced_param{ srm.x(), loc.int_syst_nr, reduction };
-}
+  return Reduced_param{ srm.x(), int_nr, reduction };
+} // |reduce_at_FA|
+
+Reduced_param Reduced_param::reduce
+  (const Rep_context& rc, StandardReprMod& srm, const locator& loc)
+{
+  rc.transform<true>(loc.w,srm); // make integrality that of our FA facet
+  return reduce_at_FA(rc,srm,loc.int_syst_nr);
+} // |reduce|
 
 size_t Reduced_param::hashCode(size_t modulus) const
 { size_t hash = (2049ull * x + int_sys_nr)*17 + evs_reduced;
@@ -160,12 +169,11 @@ Rep_context::Rep_context(RealReductiveGroup &G_R)
 {}
 
 const TwistedInvolution Rep_context::involution_of_Cartan(size_t cn) const
-{ return inner_class().involution_of_Cartan(cn); }
+{ return ic.involution_of_Cartan(cn); }
 
 // Height is $\max_{w\in W} \< \rho^v*w , (\theta+1)\gamma >$
 unsigned int Rep_context::height(Weight theta_plus_1_gamma) const
 {
-  const auto& rd=root_datum();
   int result = rd.dual_twoRho().dot(rd.make_dominant(theta_plus_1_gamma));
   assert(result>=0); assert(result%2==0);
   return static_cast<unsigned int>(result/2);
@@ -174,26 +182,24 @@ unsigned int Rep_context::height(Weight theta_plus_1_gamma) const
 RatWeight Rep_context::gamma
   (KGBElt x, const Weight& lambda_rho, const RatWeight& nu) const
 {
-  const InvolutionTable& i_tab = involution_table();
-  const RatWeight lambda = rho(root_datum())+lambda_rho;
+  const RatWeight lambda = rho(rd)+lambda_rho;
   const RatWeight diff = lambda - nu;
-  const RatWeight theta_diff(i_tab.matrix(kgb().inv_nr(x))*diff.numerator(),
+  const RatWeight theta_diff(i_tab.matrix(KGB_set.inv_nr(x))*diff.numerator(),
 			     diff.denominator()); // theta(lambda-nu)
   return ((lambda+nu+theta_diff)/=2).normalize();
 }
 
 const WeightInvolution& Rep_context::theta (const StandardRepr& z) const
-{ return involution_table().matrix(kgb().inv_nr(z.x())); }
+{ return i_tab.matrix(KGB_set.inv_nr(z.x())); }
 
 Weight Rep_context::lambda_rho(const StandardRepr& z) const
 {
-  const InvolutionNbr i_x = kgb().inv_nr(z.x());
-  const InvolutionTable& i_tab = involution_table();
+  const InvolutionNbr i_x = KGB_set.inv_nr(z.x());
   const WeightInvolution& theta = i_tab.matrix(i_x);
 
 
   // recover $\lambda-\rho$ from doubled projections on eigenspaces $\theta$
-  const RatWeight gam_rho = z.gamma() - rho(root_datum());
+  const RatWeight gam_rho = z.gamma() - rho(rd);
   auto th1_gam_rho_num = // numerator of $(1+\theta)*(\gamma-\rho)$, 64 bits
     gam_rho.numerator() + theta*gam_rho.numerator();
 
@@ -212,11 +218,10 @@ Weight Rep_context::lambda_rho(const StandardRepr& z) const
 RatWeight Rep_context::gamma_lambda
   (InvolutionNbr i_x,  const TorusPart& y_bits, const RatWeight& gamma) const
 {
-  const InvolutionTable& i_tab = involution_table();
   const WeightInvolution& theta = i_tab.matrix(i_x);
 
   // |y_lift(i_x,y_bits==(1-theta)*(lambda-rho)|; get |(1-theta)(gamma-lambda)|
-  const RatWeight gamma_rho = gamma - rho(root_datum());
+  const RatWeight gamma_rho = gamma - rho(rd);
   return (gamma_rho-theta*gamma_rho - i_tab.y_lift(i_x,y_bits))
     /static_cast<arithmetic::Numer_t>(2);
 }
@@ -225,8 +230,7 @@ RatWeight Rep_context::gamma_lambda
 // change from subtracting |(1-theta)*rho| to adding |(1+theta)*rho|
 RatWeight Rep_context::gamma_lambda_rho (const StandardRepr& sr) const
 {
-  const InvolutionTable& i_tab = involution_table();
-  InvolutionNbr i_x = kgb().inv_nr(sr.x());
+  InvolutionNbr i_x = KGB_set.inv_nr(sr.x());
   const WeightInvolution& theta = i_tab.matrix(i_x);
   const RatWeight& gamma = sr.gamma();
 
@@ -237,24 +241,20 @@ RatWeight Rep_context::gamma_lambda_rho (const StandardRepr& sr) const
 
 RatWeight Rep_context::gamma_0 (const StandardRepr& z) const
 {
-  const InvolutionTable& i_tab = involution_table();
-  const auto& theta = i_tab.matrix(kgb().inv_nr(z.x()));
+  const auto& theta = i_tab.matrix(KGB_set.inv_nr(z.x()));
   return ((z.gamma()+theta*z.gamma())/=2).normalize();
 }
 
 RatWeight Rep_context::nu(const StandardRepr& z) const
 {
-  const InvolutionTable& i_tab = involution_table();
-  const auto& theta = i_tab.matrix(kgb().inv_nr(z.x()));
+  const auto& theta = i_tab.matrix(KGB_set.inv_nr(z.x()));
   return ((z.gamma()-theta*z.gamma())/=2).normalize();
 }
 
 
 bool Rep_context::is_parity_at_0(RootNbr i,const StandardRepr& z) const
 {
-  const RootDatum& rd = root_datum();
-  const InvolutionNbr i_x = kgb().inv_nr(z.x());
-  const InvolutionTable& i_tab = involution_table();
+  const InvolutionNbr i_x = KGB_set.inv_nr(z.x());
   const RootNbrSet& real_roots = i_tab.real_roots(i_x);
   assert(real_roots.isMember(i));
   const RootNbrSet non_real_roots = ~real_roots; // the complement
@@ -270,18 +270,60 @@ bool Rep_context::is_parity_at_0(RootNbr i,const StandardRepr& z) const
 
 bool Rep_context::is_parity(RootNbr i,const StandardRepr& z) const
 {
-  assert(involution_table().real_roots(kgb().inv_nr(z.x())).isMember(i));
-  RatNum eval = z.gamma().dot_Q(root_datum().coroot(i)).normalize();
+  assert(i_tab.real_roots(KGB_set.inv_nr(z.x())).isMember(i));
+  RatNum eval = z.gamma().dot_Q(rd.coroot(i)).normalize();
   assert(eval.denominator()==1); // must be an integral coroot
   return is_parity_at_0(i,z) == (eval.numerator()%2==0);
 }
 
 StandardReprMod Rep_context::inner_twisted(const StandardReprMod& z) const
 {
-  const auto& delta = inner_class().distinguished();
-  return StandardReprMod::build(*this,kgb().twisted(z.x(),delta),
+  const auto& delta = ic.distinguished();
+  return StandardReprMod::build(*this,KGB_set.twisted(z.x(),delta),
 				delta*z.gamma_lambda());
 }
+
+/*
+   The purpose of |Rep_context::make_relative_to| is to make a |block_modifier|
+   that will transform a stored block (which always has an integrality datum
+   corresponding to a facet of the fundamental alcove) containing a |stored_srm|
+   first to one that, after transforming to FA integrelity through |loc|,
+   produces |srm| instead at the same position; it incorporates |loc| itself.
+   The second |Rep_context::sr| construction method below shows hoe this
+   |block_modifier| is used to produce elements of the transformed block.
+
+   The main challenge here is to find the shift in the |gamlam| field when going
+   from |stored_srm| to |srm|; this is done by |int_orth_shift|. Since we assume
+   both modular parameters gave rise to the same |Reduced_param|, we know that
+   the difference |diff| below is orthogonal to the integral system |int_nr|, up
+   to a contribution from the lattice $(1-\theta_x)(X^*)$ that is ignored at
+   |srm.x| (since |gamlam| values are coset representatives for this lattice).
+   But since the |block| modifier should function correctly at all elements of
+   the block, so independently of $\theta_x$, we want a difference that is
+   orthogonal to the integral system, period. We therefore make a correction
+   that is computed by a further auxiliary |im_theta_1_correction|.
+ */
+RatWeight Rep_context::int_orth_shift
+  (const StandardReprMod& stored_srm, const StandardReprMod& srm,
+   unsigned int int_nr) const
+{
+  RatWeight diff = srm.gamma_lambda() - stored_srm.gamma_lambda();
+  if (not diff.is_zero()) // optimize the fairly frequent zero difference case
+  { // now ensure |result| is just orthogonal to integral system
+    const codec cdc = ic.build_codec(int_nr,KGB_set.inv_nr(srm.x()));
+    diff -= im_theta_1_correction(diff,cdc);
+    assert((cdc.coroots_matrix*diff).is_zero()); // check goal was achieved
+  }
+  return diff;
+} // |int_orth_shift|
+
+block_modifier Rep_context::make_relative_to
+  (const StandardReprMod& stored_srm, const StandardReprMod& srm,
+   locator&& loc) const
+{
+  RatWeight diff = int_orth_shift(stored_srm,srm,loc.int_syst_nr);
+  return block_modifier(std::move(diff),std::move(loc));
+} // |make_relative_to|
 
 /*
    The |evs_reduced| field of a |Reduced_param| encodes the evaluations of the
@@ -293,15 +335,16 @@ StandardReprMod Rep_context::inner_twisted(const StandardReprMod& z) const
    integral system attitude and producing the same |Reduced_param|, that their
    coroot evaluations at some integral roots differ; however the integral coroot
    evaluation of the difference of their $\gamma-\lambda$ must must lie in the
-   latter lattice image. The function |theta_1_preimage| makes this explicit:
-   given such a difference |diff|, it produces a weight in the image of
-   $1-\theta$ that has identical integral coroot evaluations as |diff|.
- */
+   latter lattice image.
 
-// fixed choice in |(1-theta)X^*| of element given integral coroots evaluations
-// uses idempotence for any |codec| of: (out*.) o (. / diagonal) o internalise
-Weight Rep_context::theta_1_preimage (const RatWeight& diff, const codec& cd)
-  const
+   The function |im_theta_1_correction| makes this explicit: given such a
+   difference |diff|, it produces a weight in the image of $1-\theta$ that has
+   identical integral coroot evaluations as |diff|. It computes a fixed choice
+   in |(1-theta)X^*| of element given integral coroot evaluations. It uses
+   idempotence for any |codec| of $(out*.) o (. / diagonal) o internalise.
+ */
+Weight Rep_context::im_theta_1_correction
+  (const RatWeight& diff, const codec& cd) const
 {
   auto eval_v = cd.internalise(diff);
   { unsigned int i;
@@ -316,60 +359,18 @@ Weight Rep_context::theta_1_preimage (const RatWeight& diff, const codec& cd)
   }
 
   return cd.out * eval_v;
-} // |theta_1_preimage|
-
-// difference in $\gamma-\lambda$ from |srm0| with respect to that of |srm1|,
-// for representatives of |srm0| and |srm1| with identical integral evaluations
-RatWeight Rep_context::make_diff_integral_orthogonal
-  (const RatWeight& gamlam, const StandardReprMod& srm) const
-{
-  RatWeight result = gamlam - srm.gamma_lambda();
-  if (not result.is_zero()) // optimize out a fairly frequent case
-  {
-    InvolutionNbr inv = kgb().inv_nr(srm.x());
-    const auto cd = inner_class().integrality_codec(srm.gamma_lambda(),inv);
-    result -= theta_1_preimage(result,cd); // ensure orthogonal to integ. sys
-    assert((cd.coroots_matrix*result).is_zero()); // check that it was done
-  }
-  return result;
-} // |make_diff_integral_orthogonal|
-
-/*
-   The purpose of |Rep_context::make_relative_to| is to adapt |loc1.w| so that
-   applying that to the facet of |srm0| (which has attitude |loc0|) returns (up
-   to root translation) the facet of |srm1|, and to return the necessary initial
-   shift to |srm0.gamlam| so that after multiplying by |loc1.w| we end up in
-   |srm1.gamlam|; see second |Rep_context::sr| where this procedure is applied.
-
-   The permutation |loc1.simple_pi| of simply imaginary roots (due to sorting
-   them after applying |w|) is also made relative to |srm0|.
- */
-block_modifier Rep_context::make_relative_to
-  (const StandardReprMod& srm0, const locator&  loc0,
-         StandardReprMod  srm1,       locator&& loc1) const
-{
-  const auto& W = Weyl_group();
-  W.mult(loc1.w, W.inverse(loc0.w));
-
-  compose(loc1.simple_pi,Permutation(loc0.simple_pi,-1));
-
-  transform<true>(loc1.w,srm1); // move back to base
-  return block_modifier
-    (make_diff_integral_orthogonal(srm1.gamma_lambda(),srm0),std::move(loc1));
-} // |make_relative_to|
+} // |im_theta_1_correction|
 
 void Rep_context::shift (const RatWeight& amount, StandardReprMod& srm) const
 {
   srm.gamlam += amount;
-  involution_table().real_unique(kgb().inv_nr(srm.x()),srm.gamlam);
+  i_tab.real_unique(KGB_set.inv_nr(srm.x()),srm.gamlam);
 } // |shift|
 
 // |z| standard means (weakly) dominant on the (simply-)imaginary roots
 bool Rep_context::is_standard(const StandardRepr& z) const
 {
-  const RootDatum& rd = root_datum();
-  const InvolutionNbr i_x = kgb().inv_nr(z.x());
-  const InvolutionTable& i_tab = involution_table();
+  const InvolutionNbr i_x = KGB_set.inv_nr(z.x());
   const Ratvec_Numer_t& numer = z.gamma().numerator();
 
   for (unsigned i=0; i<i_tab.imaginary_rank(i_x); ++i)
@@ -385,16 +386,14 @@ bool Rep_context::is_standard(const StandardRepr& z) const
 // code assumes |is_standard(z)|, namely |gamma| is dominant on imaginary roots
 bool Rep_context::is_nonzero(const StandardRepr& z) const
 {
-  const RootDatum& rd = root_datum();
-  const InvolutionNbr i_x = kgb().inv_nr(z.x());
-  const InvolutionTable& i_tab = involution_table();
+  const InvolutionNbr i_x = KGB_set.inv_nr(z.x());
   const Ratvec_Numer_t& numer = z.gamma().numerator();
 
   for (unsigned i=0; i<i_tab.imaginary_rank(i_x); ++i)
   {
     const RootNbr alpha = i_tab.imaginary_basis(i_x,i);
     if (rd.coroot(alpha).dot(numer)==0 and // simple-imaginary, singular
-	not kgb().simple_imaginary_grading(z.x(),alpha)) // and compact
+	not KGB_set.simple_imaginary_grading(z.x(),alpha)) // and compact
       return false;
   }
   return true;
@@ -412,8 +411,7 @@ bool Rep_context::is_normal(const StandardRepr& z) const
 bool Rep_context::is_semifinal(const StandardRepr& z) const
 {
   const RootDatum& rd = root_datum();
-  const InvolutionNbr i_x = kgb().inv_nr(z.x());
-  const InvolutionTable& i_tab = involution_table();
+  const InvolutionNbr i_x = KGB_set.inv_nr(z.x());
   const RootNbrSet pos_real = i_tab.real_roots(i_x) & rd.posroot_set();
   const Weight test_wt = i_tab.y_lift(i_x,z.y()) // $(1-\theta)(\lambda-\rho)$
 	   + rd.twoRho()-rd.twoRho(pos_real); // replace $\rho$ by $\rho_R$
@@ -430,11 +428,9 @@ bool Rep_context::is_semifinal(const StandardRepr& z) const
 
 bool Rep_context::is_final(const StandardRepr& z) const
 {
-  const RootDatum& rd = root_datum();
-  const InvolutionTable& i_tab = involution_table();
   const auto& numer = z.gamma().numerator();
   KGBElt x=z.x();
-  const InvolutionNbr i_x = kgb().inv_nr(x);
+  const InvolutionNbr i_x = KGB_set.inv_nr(x);
 
   for (weyl::Generator s=0; s<rd.semisimple_rank(); ++s)
   {
@@ -442,10 +438,10 @@ bool Rep_context::is_final(const StandardRepr& z) const
     if (v<0)
       return false; // unless |gamma| is dominant, we just say "no"
     else if (v==0)
-      switch (kgb().status(s,x))
+      switch (KGB_set.status(s,x))
       {
       case gradings::Status::Complex:
-	if (kgb().isDescent(s,x))
+	if (KGB_set.isDescent(s,x))
 	  return false;
 	break;
       case gradings::Status::ImaginaryCompact:
@@ -460,55 +456,12 @@ bool Rep_context::is_final(const StandardRepr& z) const
 } // |is_final|
 
 
-#if 0
-unsigned int Rep_context::orientation_number(StandardRepr z) const
-{
-  const RootDatum& rd = root_datum();
-  const InvolutionTable& i_tab = involution_table();
-  const InvolutionNbr i_x = kgb().inv_nr(z.x());
-  const RootNbrSet real = i_tab.real_roots(i_x);
-  const Permutation& root_inv = i_tab.root_involution(i_x);
-  const Ratvec_Numer_t& numer = z.gamma().numerator();
-  const arithmetic::Numer_t denom = z.gamma().denominator();
-  const Weight test_wt = // representative of a class modulo $2(1-\theta)(X^*)$
-    i_tab.y_lift(i_x,z.y()) +rd.twoRho() -rd.twoRho(real);
-
-  unsigned count = 0;
-
-  for (unsigned i=0; i<rd.numPosRoots(); ++i)
-  {
-    const RootNbr alpha = rd.posRootNbr(i);
-    const Coweight& av = root_datum().coroot(alpha);
-    const arithmetic::Numer_t num = av.dot(numer);
-    if (num%denom!=0) // skip integral roots
-    { if (real.isMember(alpha))
-      {
-	auto eps = av.dot(test_wt)%4==0 ? 0 : denom;
-	if ((num>0) == // either positive for gamma and oriented, or neither
-	    (arithmetic::remainder(num+eps,2*denom) < denom))
-	  ++count;
-      }
-      else // complex root
-      {
-	assert(i_tab.complex_roots(i_x).isMember(alpha));
-	const RootNbr beta = root_inv[alpha];
-	if (i<rd.rt_abs(beta) // consider only first of 2 conjugate coroot pairs
-	    and (num>0)!=(root_datum().coroot(beta).dot(numer)>0))
-	  ++count;
-      }
-    }
-  }
-  return count;
-} // |orientation_number|
-#else
 unsigned int Rep_context::orientation_number(StandardRepr z) const
 {
   make_dominant(z);
 
-  const RootDatum& rd = root_datum();
   KGBElt x = z.x();
-  const InvolutionTable& i_tab = involution_table();
-  const InvolutionNbr i_x = kgb().inv_nr(x);
+  const InvolutionNbr i_x = KGB_set.inv_nr(x);
   RootNbrSet non_int_pos = rd.posroot_set();
   for (RootNbr alpha : integrality_poscoroots(rd,z.gamma()))
     non_int_pos.remove(rd.posRootNbr(alpha));
@@ -530,7 +483,6 @@ unsigned int Rep_context::orientation_number(StandardRepr z) const
 
   return count;
 } // |orientation_number|
-#endif
 
 RankFlags Rep_context::singular_simples (const StandardRepr& z) const
 {
@@ -550,10 +502,10 @@ WeylElt Rep_context::complex_descent_w (KGBElt x, RankFlags singulars) const
   { RankFlags::iterator it; // need this explicitly for final |do|-|while| test
     do
       for (it=singulars.begin(); it(); ++it)
-	if (kgb().isComplexDescent(*it,x))
+	if (KGB_set.isComplexDescent(*it,x))
 	{
 	  auto s=*it;
-	  x = kgb().cross(s,x);
+	  x = KGB_set.cross(s,x);
 	  W.mult(w,s); // right multiply
 	  break; // out of the loop |for(it)|
 	} // |if(isComplexDescent)|
@@ -578,7 +530,7 @@ void Rep_context::make_dominant(StandardRepr& z) const
 	if (rd.simpleCoroot(s).dot(numer)<0)
 	{
 	  int offset; // used to pivot |lr| around $\rho_r-\rho$
-	  switch (kgb().status(s,x))
+	  switch (KGB_set.status(s,x))
 	  {
 	  case gradings::Status::Complex: offset = 1; break;
 	  case gradings::Status::Real:    offset = 0; break;
@@ -587,21 +539,17 @@ void Rep_context::make_dominant(StandardRepr& z) const
 	  }
 	  rd.simple_reflect(s,numer); // real or complex reflection of |gamma|
 	  rd.simple_reflect(s,lr,offset);
-	  x = kgb().cross(s,x);
+	  x = KGB_set.cross(s,x);
 	  break; // out of the loop |for(s)|
 	} // |if(v<0)| and |for(s)|
     while (s<rd.semisimple_rank()); // wait until inner loop runs to completion
   }
-  z.y_bits = involution_table().y_pack(kgb().inv_nr(x),lr);
+  z.y_bits = i_tab.y_pack(KGB_set.inv_nr(x),lr);
 } // |make_dominant|
 
 // apply sequence of cross actions by singular complex simple generators
 void Rep_context::complex_crosses (StandardRepr& z, const WeylElt& w) const
 {
-  const auto& rd = root_datum();
-#ifndef NDEBUG
-  const InvolutionTable& i_tab = involution_table();
-#endif
   auto& x = z.x_part; // directly operate on |x| component inside |z|
   Weight lr = lambda_rho(z);
   // |z.infinitesimal_char| is unchanged by singular reflections
@@ -609,21 +557,21 @@ void Rep_context::complex_crosses (StandardRepr& z, const WeylElt& w) const
   for (auto s : Weyl_group().word(w))
   {
     assert(rd.simpleCoroot(s).dot(z.gamma().numerator())==0);
-    assert(i_tab.is_complex_simple(kgb().inv_nr(x),s));
-    x = kgb().cross(s,x);
+    assert(i_tab.is_complex_simple(KGB_set.inv_nr(x),s));
+    x = KGB_set.cross(s,x);
     rd.simple_reflect(s, lr, 1);
   }
 
   // reinsert $y$ bits component
-  z.y_bits = involution_table().y_pack(kgb().inv_nr(x),lr);
+  z.y_bits = i_tab.y_pack(KGB_set.inv_nr(x),lr);
 }
 
 // auxiliary: move to canonical involution for (singular) |gens| subgroup of $W$
 void Rep_context::to_singular_canonical(RankFlags gens, StandardRepr& z) const
 { // simply-singular coroots are simple, so no need to construct a subsystem
-  TwistedInvolution tw = kgb().involution(z.x_part); // copy to be modified
-  complex_crosses(z,Weyl_group().element(inner_class().canonicalize(tw,gens)));
-  assert(tw == kgb().involution(z.x_part));
+  TwistedInvolution tw = KGB_set.involution(z.x_part); // copy to be modified
+  complex_crosses(z,Weyl_group().element(ic.canonicalize(tw,gens)));
+  assert(tw == KGB_set.involution(z.x_part)); // coherent changes to |tw| and |z|
 }
 
 /*  Make dominant and descend though any singular complex descents
@@ -639,37 +587,43 @@ void Rep_context::deform_readjust(StandardRepr& z) const
 
   // the following are non-|const|, and modified in the loop below
   Weight lr = lambda_rho(z);
-  KGBElt& x = z.x_part; // the |z.x_part| will be modified in-place
+  KGBElt& x = z.x_part; // so |z.x_part| will be modified in-place
   Ratvec_Numer_t& numer = // and |z.infinitesimal_char| as well
     z.infinitesimal_char.numerator();
 
-  { weyl::Generator s;
+  { weyl::Generator s; // this needs to survive the |for|, for |while| condition
     do
       for (s=0; s<rd.semisimple_rank(); ++s)
-	if (kgb().status(s,x) == gradings::Status::Complex)
+	if (KGB_set.status(s,x) == gradings::Status::Complex)
 	{
 	  auto eval = rd.simpleCoroot(s).dot(numer); // needed for sign only
 	  if (eval<0)
-	  {
+	  { // we have crossed a complex simple coroot hyperplane
 	    rd.simple_reflect(s,numer); // complex reflection of |gamma|
 	    rd.simple_reflect(s,lr,1);
-	    x = kgb().cross(s,x);
+	    x = KGB_set.cross(s,x);
 	    break; // out of the loop |for(s)|
 	  }
-	  else if (eval==0 and kgb().isDescent(s,x))
-	  { // here |numer| will be unchanged
+	  else if (eval==0 and KGB_set.isDescent(s,x))
+	  { // we are on a C- simple coroot hyperplane; |numer| will not change
 	    rd.simple_reflect(s,lr,1);
-	    x = kgb().cross(s,x);
+	    x = KGB_set.cross(s,x);
 	    break; // out of the loop |for(s)|: other complex descents possible
 	  }
       } // |for(s)|
     while (s<rd.semisimple_rank()); // wait until inner loop runs to completion
   }
-  z.y_bits = involution_table().y_pack(kgb().inv_nr(x),lr);
+  z.y_bits = i_tab.y_pack(KGB_set.inv_nr(x),lr);
 } // |deform_readjust|
 
-// this also ensures a chosen singular-complex minimum when there are multiple
-// but that only arises when singular-real descents exist (not so in deformation)
+/* Make dominant, then move to an elected minumum of its singular complex
+   cross-orbit (in the absence of singular real descents, the minimum is unique).
+   The latter is achieved by first moving to a special element in cross-orbit
+   using |to_singular_canonical|, then to a minimum using |complex_descent_w|.
+
+   This is the best normalisation we can do for general standard parameters
+   without changing the number of parameters involved, as |finals_for| does.
+*/
 void Rep_context::normalise(StandardRepr& z) const
 {
   make_dominant(z);
@@ -691,7 +645,7 @@ bool Rep_context::is_fixed (StandardRepr z, const WeightInvolution& delta) const
 // equivalence is equality after |make_dominant| and |to_singular_canonical|
 bool Rep_context::equivalent(StandardRepr z0, StandardRepr z1) const
 {
-  if (kgb().Cartan_class(z0.x_part)!=kgb().Cartan_class(z1.x_part))
+  if (KGB_set.Cartan_class(z0.x_part)!=KGB_set.Cartan_class(z1.x_part))
     return false; // this non-equivalence can be seen before |make_dominant|
 
   { // preempt failing of |make_dominant| on non standard parameters
@@ -728,7 +682,7 @@ template <bool left_to_right> void Rep_context::transform
   (const WeylElt& w, StandardReprMod& srm) const // here |w| is for |Weyl_group|
 {
   const auto& rd = root_datum(); // actions below use unfolded letters
-  const auto& kgb = this->kgb();
+  const auto& kgb = KGB_set;
   KGBElt& x = srm.x_part;
   auto& gln = srm.gamlam.numerator();
   const auto den = srm.gamlam.denominator();
@@ -765,7 +719,7 @@ template <bool left_to_right> void Rep_context::transform
       }
     }
   }
-  involution_table().real_unique(kgb.inv_nr(x),srm.gamlam); // normalise
+  i_tab.real_unique(kgb.inv_nr(x),srm.gamlam);
 } // |Rep_context::transform|
 
 StandardRepr Rep_context::sr_gamma
@@ -773,8 +727,7 @@ StandardRepr Rep_context::sr_gamma
 { // we use |lambda_rho| only for its real projection |(theta-1)/2*lambda_rho|
   // indeed there is no dependence within its $(1-\theta)(X^*)$-coset either
 
-  const InvolutionTable& i_tab = involution_table();
-  auto i_x = kgb().inv_nr(x);
+  auto i_x = KGB_set.inv_nr(x);
   const auto& theta = i_tab.matrix(i_x);
   auto th1_gamma_num = // numerator of $(1+\theta)*\gamma$ as 64-bits vector
     gamma.numerator()+theta*gamma.numerator();
@@ -802,8 +755,7 @@ StandardRepr Rep_context::sr_gamma
 StandardRepr Rep_context::sr_gamma
   (KGBElt x, const Weight& lambda_rho, RatWeight&& gamma) const
 {
-  const InvolutionTable& i_tab = involution_table();
-  auto i_x = kgb().inv_nr(x);
+  auto i_x = KGB_set.inv_nr(x);
   const auto& theta = i_tab.matrix(i_x);
   auto th1_gamma_num = // numerator of $(1+\theta)*\gamma$ as 64-bits vector
     gamma.numerator()+theta*gamma.numerator();
@@ -840,9 +792,7 @@ StandardRepr Rep_context::sr
 // factors in (0,1] for which scaling $\nu$ might give reducibility, increasing
 RatNumList Rep_context::reducibility_points(const StandardRepr& z) const
 {
-  const RootDatum& rd = root_datum();
-  const InvolutionNbr i_x = kgb().inv_nr(z.x());
-  const InvolutionTable& i_tab = involution_table();
+  const InvolutionNbr i_x = KGB_set.inv_nr(z.x());
   const Permutation& theta = i_tab.root_involution(i_x);
 
   const RatWeight& gamma = z.gamma();
@@ -956,9 +906,7 @@ RatNumList Rep_context::reducibility_points(const StandardRepr& z) const
 StandardRepr Rep_context::cross(weyl::Generator s, StandardRepr z) const
 {
   make_dominant(z);
-  const RootDatum& rd = root_datum();
-  const auto& i_tab = involution_table();
-  const KGB& kgb = this->kgb();
+  const KGB& kgb = KGB_set;
   const RatWeight& gamma = z.gamma(); // now get the infinitesimal character
   const SubSystem& subsys = SubSystem::integral(rd,gamma);
 
@@ -977,10 +925,8 @@ StandardRepr Rep_context::cross(weyl::Generator s, StandardRepr z) const
 StandardRepr Rep_context::cross(const Weight& alpha, StandardRepr z) const
 {
   // this method does not apply or require any form of making |z| dominant first
-  const RootDatum& rd = root_datum();
   KGBElt x= z.x_part;
-  InvolutionNbr i_x = kgb().inv_nr(x);
-  const InvolutionTable& i_tab = involution_table();
+  InvolutionNbr i_x = KGB_set.inv_nr(x);
 
   const RatWeight& gamma=z.infinitesimal_char; // integrally dominant
   const RootNbr rt = rd.root_index(alpha);
@@ -995,7 +941,7 @@ StandardRepr Rep_context::cross(const Weight& alpha, StandardRepr z) const
   Ratvec_Numer_t& lambda_numer = gam_lam_shifted.numerator();
 
   // transform |x|, |i_x|, and |gam_lam_shifted|, reflecting them by |alpha|
-  i_x = kgb().inv_nr( x = kgb().cross(rd.reflection_word(rt),x) );
+  i_x = KGB_set.inv_nr( x = KGB_set.cross(rd.reflection_word(rt),x) );
   rd.reflect(rt,lambda_numer);
 
   // shift back by $\rho_\R$ at (now) destination |i_x|
@@ -1008,9 +954,7 @@ StandardRepr Rep_context::cross(const Weight& alpha, StandardRepr z) const
 StandardRepr Rep_context::Cayley(weyl::Generator s, StandardRepr z) const
 {
   make_dominant(z);
-  const RootDatum& rd = root_datum();
-  const auto& i_tab = involution_table();
-  const KGB& kgb = this->kgb();
+  const KGB& kgb = KGB_set;
   const RatWeight& gamma = z.gamma(); // now get the infinitesimal character
   const SubSystem& subsys = SubSystem::integral(rd,gamma);
   const auto parent_s = subsys.parent_nr_simple(s);
@@ -1089,10 +1033,8 @@ Weight Cayley_shift (const InnerClass& G,
 WeylWord // for |subsys|
 Rep_context::make_dominant(StandardRepr& z,const SubSystem& subsys) const
 {
-  const RootDatum& rd = root_datum();
   KGBElt& x= z.x_part; // thiss component will be modified in place
-  InvolutionNbr i_x = kgb().inv_nr(x);
-  const InvolutionTable& i_tab = involution_table();
+  InvolutionNbr i_x = KGB_set.inv_nr(x);
 
   // the following are non-|const|, and modified in the loop below
   Weight lambda2_shifted = (lambda_rho(z)*=2)
@@ -1116,7 +1058,7 @@ Rep_context::make_dominant(StandardRepr& z,const SubSystem& subsys) const
 
 	  // reflect |gamma| by |alpha|
 	  gamma_num.subtract(rd.root(alpha).begin(),v);
-	  i_x = kgb().inv_nr( x = kgb().cross(rd.reflection_word(alpha),x) );
+	  i_x = KGB_set.inv_nr( x = KGB_set.cross(rd.reflection_word(alpha),x) );
 	  rd.reflect(alpha,lambda2_shifted);
 	  break; // out of the loop |for(s)|
 	} // |if(v<0)|
@@ -1131,9 +1073,7 @@ Rep_context::make_dominant(StandardRepr& z,const SubSystem& subsys) const
 
 StandardRepr Rep_context::any_Cayley(const Weight& alpha, StandardRepr z) const
 {
-  const RootDatum& rd = root_datum();
-  const KGB& kgb = this->kgb();
-  const InvolutionTable& i_tab = involution_table();
+  const KGB& kgb = KGB_set;
   const SubSystem& subsys = SubSystem::integral(rd,z.infinitesimal_char);
 
   // prepare: move to a situation with integrally dominant infinitesimal char.
@@ -1182,26 +1122,61 @@ StandardRepr Rep_context::any_Cayley(const Weight& alpha, StandardRepr z) const
   x = kgb.cross(x,ww); // finally cross back
 
   lr += // apply shift depending on distance from being simply-real upstairs
-    Cayley_shift(inner_class(),ascent ? kgb.inv_nr(x) : inv0,ww);
+    Cayley_shift(ic,ascent ? kgb.inv_nr(x) : inv0,ww);
   z = sr_gamma(x,lr,infin_char);
 
   return z;
 } // |Rep_context::any_Cayley|
 
+unsigned short Rep_context::length(StandardRepr sr)
+{
+  common_context ctxt(*this,sr.gamma());
+  const auto rank = ctxt.subsys().rank();
+  make_dominant(sr,ctxt.subsys()); // ensure KGB info is aligned with block
+  StandardReprMod srm = StandardReprMod::mod_reduce(*this,sr);
+  unsigned short result = 0;
+retry:
+  for (weyl::Generator s=0; s<rank; ++s)
+  { auto stat = ctxt.status(s,srm.x());
+    switch(stat.first)
+    {
+    case gradings::Status::ImaginaryCompact:
+    case gradings::Status::ImaginaryNoncompact:
+      break;
+    case gradings::Status::Complex:
+      if (stat.second) // descent
+      {
+	srm = ctxt.cross(s,srm);
+	++result;
+	goto retry;
+      }
+      break;
+    case gradings::Status::Real:
+      if (ctxt.is_parity(s,srm))
+      {
+	srm = ctxt.down_Cayley(s,srm);
+	++result;
+	goto retry;
+      }
+    } // |switch(stat.first)|
+  } // |for(s)|
+
+  return result;
+}
+
 StandardRepr Rep_context::inner_twisted(StandardRepr z) const
 {
   make_dominant(z);
-  return twisted(z,inner_class().distinguished());
+  return twisted(z,ic.distinguished());
 }
 
 StandardRepr Rep_context::twisted
   (StandardRepr z, const WeightInvolution& delta) const
 {
   assert(is_dominant(z)); // this is necessary to interpret |z.x()| correctly
-  const auto& i_tab = involution_table();
-  const InvolutionNbr i_x0 = kgb().inv_nr(z.x());
-  z.x_part = kgb().twisted(z.x_part,delta);
-  const InvolutionNbr i_x1 =  kgb().inv_nr(z.x()); // destination involution
+  const InvolutionNbr i_x0 = KGB_set.inv_nr(z.x());
+  z.x_part = KGB_set.twisted(z.x_part,delta);
+  const InvolutionNbr i_x1 =  KGB_set.inv_nr(z.x()); // destination involution
   z.y_bits = i_tab.y_act(i_x0,i_x1,z.y_bits,delta);
   z.infinitesimal_char = delta*z.infinitesimal_char;
   return z;
@@ -1278,7 +1253,7 @@ sr_term_list Rep_context::finals_for(StandardRepr z) const
 	rd.simpleCoroot(s).dot(gamma.numerator());
       if (eval>0)
 	continue; // when strictly dominant, nothing to do for |s|
-      switch (kgb().status(s,x))
+      switch (KGB_set.status(s,x))
       {
       case gradings::Status::ImaginaryCompact:
 	if (eval==0)
@@ -1291,8 +1266,8 @@ sr_term_list Rep_context::finals_for(StandardRepr z) const
 	if (eval==0)
 	  continue; // nothing to do for singular nci generator |s|
 	{ // |eval<0|: reflect, and also add Cayley transform terms
-	  KGBElt sx = kgb().cross(s,x);
-	  KGBElt Cx = kgb().cayley(s,x);
+	  KGBElt sx = KGB_set.cross(s,x);
+	  KGBElt Cx = KGB_set.cayley(s,x);
 	  StandardRepr t1 = sr_gamma(Cx,lr,gamma);
 	  assert( t1.height() < height );
 	  to_do.emplace(std::move(t1),coef);
@@ -1309,10 +1284,10 @@ sr_term_list Rep_context::finals_for(StandardRepr z) const
 	  goto restart;
 	}
       case gradings::Status::Complex:
-	if (eval==0 and not kgb().isDescent(s,x))
+	if (eval==0 and not KGB_set.isDescent(s,x))
 	  continue; // nothing to do for singular complex ascent
 	// now we are either not dominant for |s|, or a complex ascent
-	x = kgb().cross(s,x);
+	x = KGB_set.cross(s,x);
 	rd.simple_reflect(s,lr,1); // $-\rho$-based reflection
 	rd.simple_reflect(s,gamma.numerator());
 	// keep |coef| unchanged here
@@ -1323,16 +1298,16 @@ sr_term_list Rep_context::finals_for(StandardRepr z) const
 	  if (eval_lr%2 == 0) // whether non-parity
 	    continue; // nothing to do for a (singular) real nonparity root
 	  // now $\alpha_s$ is parity real root: replace by inverse Cayley(s)
-	  // |kgb()| can distinguish type 1 and type 2
+	  // |KGB_set| can distinguish type 1 and type 2
 	  lr -= rd.simpleRoot(s)*((eval_lr+1)/2); // project to wall for |s|
 	  assert( rd.simpleCoroot(s).dot(lr) == -1 );
-	  const KGBEltPair Cxs = kgb().inverseCayley(s,x);
+	  const KGBEltPair Cxs = KGB_set.inverseCayley(s,x);
 	  if (Cxs.second!=UndefKGB)
 	    to_do.emplace(sr_gamma(Cxs.second,lr,gamma),coef);
 	  to_do.emplace(sr_gamma(Cxs.first,lr,std::move(gamma)),coef);
 	  goto drop; // we have rewritten |current|, don't contribute it
 	} // (singular real root)
-	// |x = kgb().cross(s,x)|; real roots act trivially on KGB elements
+	// |x = KGB_set.cross(s,x)|; real roots act trivially on KGB elements
 	rd.simple_reflect(s,lr); // $0$-based reflection of $\lambda-\rho$
 	rd.simple_reflect(s,gamma.numerator());
 	// keep |coef| unchanged here
@@ -1364,7 +1339,7 @@ sr_term_list Rep_context::finals_for(StandardRepr z) const
   return result;
 } // |Rep_context::finals_for| a |StandardRepr|
 
-// function to consert |finals_for| output to |SR_poly| for Atlas user
+// function to convert |finals_for| output to |SR_poly| for Atlas users
 SR_poly Rep_context::expand_final (StandardRepr z) const
 {
   auto terms = finals_for(std::move(z));
@@ -1494,7 +1469,6 @@ void deformation_unit::set_LKTs(Rep_table& rt)
 }
 
 
-
 //			  |block_modifier| methods
 
 /* When |b| was custom built for a parameter (no looking up), the modifications
@@ -1526,51 +1500,39 @@ Rep_table::Rep_table(RealReductiveGroup &G)
 {}
 Rep_table::~Rep_table() = default;
 
-unsigned short Rep_table::length(StandardRepr sr)
-{
-  make_dominant(sr); // length should not change in equivalence class
-  BlockElt z;
-  block_modifier bm; // unused, but obligatory as argument
-  auto & block = lookup(sr,z,bm); // construct partial block
-  return block.length(z);
-}
+void Rep_table::add_block_FA // this creates a full block
+  (const StandardReprMod& srm, TwoRankFlags integrality)
+{ // |integrality| is just provided as aid, but it can be deduced from |srm|:
+#ifndef NDEBUG
+  { TwoRankFlags integr;
+    const RootDatum& rd = root_datum();
+    const auto& glnum = srm.gamma_lambda().numerator();
+    const auto& glden = srm.gamma_lambda().denominator();
 
-
-/* Add a full block, while taking care to absorb any existing contained partial
-   blocks.
-   A more complicated "partial block" function |add_block_below| is defined below
-*/
-void Rep_table::add_block (const StandardReprMod& srm, const locator& loc)
-{
-  sl_list<located_block> singleton; // we must use this temporary singleton
-#if 0
-  { // this code shows our intention but will not compile:
-    common_context ctxt(*this,loc);
-    singleton.emplace_back(common_block(ctxt,srm),loc);
-    // that fails because no |std::pair| constructor matches
+    unsigned int i=0;
+    for (RootNbr alpha : rd.fundamental_alcove_walls())
+    {
+      if (glnum.dot(root_datum().coroot(alpha))%glden==0)
+        integr.set(i);
+      ++i;
+    }
+    assert(integr==integrality);
   }
-  auto& block = singleton.front().first; // pick up reference to moved block
-#else // so instead we shall construct the block directly into the pair
-  auto& block = // reference to block constructed here
-    singleton.emplace_back // build full block in place
-    (std::piecewise_construct, // indicates constructiion, not passing, of args
-     std::tuple<const common_context&,const StandardReprMod&>
-     (common_context(*this,loc),srm), // arguments of full |common_block| ctor
-     std::tuple<const locator&>(loc) // single |locator&| argument
-    )->first;
 #endif
 
-  // record current boundary of "old" |place| values, before adding any
-  const size_t place_limit = place.size();
+  unsigned int int_nr = ic.record_integrality(integrality);
+  std::list<common_block> singleton; // node to be spliced into |block_list|
+  singleton.emplace_back(common_context(*this,int_nr),srm); // build block
+  auto& block = singleton.back(); // reference to full block constructed here
 
-  sl_list<sub_triple> sub_blocks;
+  sl_list<sub_pair> sub_blocks;
   for (BlockElt z=0; z<block.size(); ++z)
-    append_block_containing // defined below
-      (block.representative(z),place_limit,loc, sub_blocks);
+    // call a method defined below,
+    append_block_containing(block.representative(z),int_nr, sub_blocks);
 
   swallow_then_append_singleton // defined below
-    (sub_blocks,loc, std::move(singleton));
-}// |Rep_table::add_block|
+    (sub_blocks,int_nr, std::move(singleton));
+}// |Rep_table::add_block_FA|
 
 
 using Mod_hash_tp = HashTable<StandardReprMod,BlockElt>;
@@ -1589,17 +1551,27 @@ struct ulong_entry
 
 class Rep_table::Bruhat_generator
 {
-  Mod_hash_tp& mod_hash;
   const common_context& ctxt;
+  StandardReprMod::Pooltype pool;
+  Mod_hash_tp mod_hash; // Bruhat interval will be stored here
   std::vector<simple_list<BlockElt> > predecessors;
 public:
-  Bruhat_generator (Mod_hash_tp& hash, const common_context& ctxt)
-    : mod_hash(hash),ctxt(ctxt), predecessors() {}
+  Bruhat_generator (const common_context& ctxt)
+    : ctxt(ctxt)
+    , pool(), mod_hash(pool) // create empty hash table at construction
+    , predecessors()
+  {}
 
   bool in_interval (const StandardReprMod& srm) const
   { return mod_hash.find(srm)!=mod_hash.empty; }
   const simple_list<BlockElt>& covered(BlockElt n) const
   { return predecessors.at(n); }
+
+  BlockElt match(const StandardReprMod& srm) { return mod_hash.match(srm); }
+  const StandardReprMod& elt(BlockElt i) const { return pool[i]; }
+
+  const std::vector<StandardReprMod>& listing() const & { return pool; }
+  std::vector<StandardReprMod> listing() && { return std::move(pool); }
 
   // compute |predecessors| up to |srm|
   void block_below(const StandardReprMod& srm);
@@ -1619,8 +1591,8 @@ void Rep_table::Bruhat_generator::block_below (const StandardReprMod& srm)
   for (s=0; s<rank; ++s)
   {
     std::pair<gradings::Status::Value,bool> stat=ctxt.status(s,srm.x());
-    if (not stat.second)
-      continue; // ignore imaginary, complex ascent or real (potentially) type 2
+    if (not stat.second) // whether (re or nci) type 1, or if complex: descent
+      continue; // ignore imaginary, complex ascent or real not type 1
     if (stat.first==gradings::Status::Complex)
     { // complex descent
       const StandardReprMod sz = ctxt.cross(s,srm);
@@ -1628,8 +1600,9 @@ void Rep_table::Bruhat_generator::block_below (const StandardReprMod& srm)
       pred.push_back(mod_hash.find(sz)); // |mod_hash.find| after |block_below|
       break; // we shall add $s$-ascents of predecessors of |sz| below
     }
-    else if (stat.first==gradings::Status::Real and ctxt.is_parity(s,srm))
-    { // |z| has a type 1 real descent at |s|
+    else if (stat.first==gradings::Status::Real // "type 1" was ensured above
+	     and ctxt.is_parity(s,srm)) // but parity condition needs more detail
+    { // now |z| has a type 1 real descent at |s|
       const StandardReprMod sz0 = ctxt.down_Cayley(s,srm);
       const StandardReprMod sz1 = ctxt.cross(s,sz0);
       block_below(sz0); // recursion
@@ -1695,68 +1668,69 @@ void Rep_table::Bruhat_generator::block_below (const StandardReprMod& srm)
   predecessors.push_back(pred.undress()); // store |pred| at |h|
 } // |Rep_table::Bruhat_generator::block_below|
 
-sl_list<StandardReprMod> Rep_table::Bruhat_below
+std::vector<StandardReprMod> Rep_table::Bruhat_below
   (const common_context& ctxt, const StandardReprMod& init) const
 {
-  StandardReprMod::Pooltype pool;
-  Mod_hash_tp hash(pool);
-  Bruhat_generator gen(hash,ctxt); // object to help generating Bruhat interval
-  gen.block_below(init); // generate Bruhat interval below |srm| into |pool|
-  return sl_list<StandardReprMod>(pool.begin(),pool.end());
+  Bruhat_generator gen(ctxt); // object to help generating Bruhat interval
+  gen.block_below(init); // generate Bruhat interval below |srm|
+  return std::move(gen).listing();
 } // |Rep_table::Bruhat_below|
 
-// A structure used in |Rep_table::add_block_below| and |Rep_table::add_block|
-// For each sub_block, record |block| pointer, entry element, |block_modifier|
-// DO NOT record iterator into |block_list| which might get invalidated,
-// access of iterator to |bp| through |place[h]| will be checked and corrected
-struct sub_triple {
-  common_block* bp; unsigned long h; block_modifier bm;
-  sub_triple(common_block* bp, unsigned long h, block_modifier&& bm)
-    : bp(bp),h(h),bm(std::move(bm)) {}
+/*
+  A structure used in |Rep_table::add_block| and |Rep_table::add_block_below|
+  For each sub-block, record a slot in |place| pointing to it, and a |shift| to
+  be applied to |gamlam| values when swallowing it. Although the slot is used
+  only for its |first| component, DO NOT store that iterator directly, as it
+  might get invalidated during block erasure, whereas the iterator inside the
+  |place| entry will be corrected in that scenario. Therefore access through
+  |addr| is safe, and give a valid iterator as |addr->first| when needed. On the
+  other hand storing pointers into the vector |place| risks creating dangling
+  pointers, but we postpone extending |place| until we are done with sub-blocks.
+*/
+struct sub_pair {
+  // type of iterators stored as first component in |Rep_table::place| entries:
+  using block_iter = std::list<blocks::common_block>::iterator;
+  const std::pair<block_iter, BlockElt>* addr; // address of a |place| slot
+  RatWeight shift; // a translation to be applied to stored |gamlam| values
+  sub_pair(const std::pair<block_iter, BlockElt>& slot, RatWeight&& shift)
+    : addr(&slot),shift(std::move(shift)) {}
 };
 
-blocks::common_block& Rep_table::add_block_below
-  (const StandardReprMod& srm, BitMap* subset, const locator& loc)
+void Rep_table::add_block_FA_below
+  (const StandardReprMod& srm, BitMap* subset, TwoRankFlags integrality)
 {
-  common_context ctxt(*this,loc);
-  StandardReprMod::Pooltype pool;
-  Mod_hash_tp hash(pool);
-  Bruhat_generator gen(hash,ctxt); // object to help generating Bruhat interval
+  unsigned int int_nr = ic.record_integrality(integrality);
+  common_context ctxt(*this,int_nr);
+  Bruhat_generator gen(ctxt); // object to help generating Bruhat interval
   gen.block_below(srm); // generate Bruhat interval below |srm| into |pool|
 
   // traverse elements in new interval and collect known blocks containing any
-  const size_t place_limit = place.size(); // record this before the loop runs
-  sl_list<sub_triple> sub_blocks;
-  for (const StandardReprMod& elt : pool) // run over interval just generated
-    append_block_containing(elt,place_limit,loc, sub_blocks); // defined below
+  sl_list<sub_pair> sub_blocks;
+  for (const StandardReprMod& elt : gen.listing()) // interval just generated
+    append_block_containing(elt,int_nr, sub_blocks); // defined below
 
-  // adapt elements for all |sub_blocks|, and extend |pool| if necessary
-  size_t limit = pool.size(); // limit of generated Bruhat interval
+  // adopt elements from all |sub_blocks|, and extend |pool| if necessary
+  const size_t limit = gen.listing().size(); // the generated Bruhat interval
   for (const auto& sub : sub_blocks)
-    for (BlockElt z=0; z<sub.bp->size(); ++z)
-    { StandardReprMod rep = sub.bp->representative(z);
-      shift(sub.bm.shift,rep);
-      transform<false>(sub.bm.w,rep); // transform towards our new block
-      hash.match(rep); // if new, add it to |pool|, beyond the |limit| marker
+  {
+    const common_block& sub_block = *sub.addr->first;
+    for (BlockElt z=0; z<sub_block.size(); ++z)
+    {
+      StandardReprMod rep = sub_block.representative(z);
+      shift(sub.shift,rep);
+      gen.match(rep); // if new, add it to |pool|, beyond the |limit| marker
     }
+  }
+  std::list<common_block> singleton; // node to be spliced into |block_list|
+  singleton.emplace_back(ctxt,gen.listing()); // construct partial block
+  auto& block = singleton.back(); // reference to full block constructed here
 
-  sl_list<StandardReprMod> // the partial |common_block| constructor needs this
-    elements(pool.begin(),pool.end()); // convert container
-
-  // a |located_block| is a pair of a |common_block| and a |locator|
-  sl_list<located_block> temp; // must use temporary singleton
-  auto& block = temp.emplace_back // construct partial block and get a reference
-    (std::piecewise_construct,
-     std::tuple<const common_context&,sl_list<StandardReprMod>&>
-     (ctxt,elements), // arguments of partial |common_block| constructor
-     std::tuple<const locator&>(loc) // |locator| copy constructor
-    )->first;
-
+  // transfer Bruhat information present in |gen| into |block|
   *subset=BitMap(block.size()); // this bitmap will be exported via |subset|
   sl_list<std::pair<BlockElt,BlockEltList> > partial_Hasse_diagram;
   for (unsigned int i=0; i<limit; ++i)
   {
-    BlockElt i_z = block.lookup(pool[i]); // index of element |i| in new block
+    BlockElt i_z = block.lookup(gen.elt(i)); // index of element |i| in new block
     subset->insert(i_z); // mark |z| as element ot the Bruhat interval
     const simple_list<BlockElt>& covered = gen.covered(i);
 
@@ -1764,81 +1738,81 @@ blocks::common_block& Rep_table::add_block_below
     row.reserve(containers::length(covered));
     for (auto it=covered.begin(); not covered.at_end(it); ++it)
     {
-      const BlockElt y = block.lookup(pool[*it]); // get relative number
+      const BlockElt y = block.lookup(gen.elt(*it)); // get relative number
       assert(y!=UndefBlock);
       row.push_back(y); // store covering relation in |Hasse_diagram|
     }
     partial_Hasse_diagram.emplace_back(i_z,row);
   }
-
   block.set_Bruhat(std::move(partial_Hasse_diagram));
-  // remainder of Hasse diagram will be imported from swallowed sub-blocks
+  // a remainder of Hasse diagram will be imported from swallowed sub-blocks
 
   swallow_then_append_singleton // defined below
-    (sub_blocks,loc, std::move(temp));
-  return block;
-} // |Rep_table::add_block_below|
+    (sub_blocks,int_nr, std::move(singleton));
+} // |Rep_table::add_block_FA_below|
 
 
-/* Ensure the reduced hash code of |elt| is known in |place|, but if that was
-   already the case, append block of |elt| to |sub_blocks| (unless it is already
-   on the list).
+/*
+  If |elt| is already known in |reduced_hash| and its block is not yet present
+  in |sub_blocks|, add an entry for it to |sub_blocks|
 */
 void Rep_table::append_block_containing
-  (const StandardReprMod& elt, size_t place_limit, locator block_loc,
-   sl_list<sub_triple>& sub_blocks)
+  (const StandardReprMod& elt, unsigned int int_nr,
+   sl_list<sub_pair>& sub_blocks) const
 {
-  auto h = reduced_hash.match(Reduced_param::co_reduce(*this,elt,block_loc));
-  if (h==place.size()) // block element has new reduced hash value
-    place.emplace_back(bl_it(),-1); // create slot; both fields filled later
-  else if (h<place_limit) // then a similar parameter was known
-  { // record block pointer and offset of |elt| from its buddy in |sub_blocks|
-    common_block* sub = &place[h].first->first;
-    auto hit = [sub] (const sub_triple& tri)->bool { return tri.bp==sub; };
+  auto h = reduced_hash.find(Reduced_param::reduce_at_FA(*this,elt,int_nr));
+  if (h!=reduced_hash.empty) // then a similar parameter was already known
+  { // record the sub-block if new, and a |gamlam| shift to match the new block
+    const auto& slot = place[h]; // this slot will identify the sub-block
+    auto it = slot.first; // iterator in |block_list| acessing it
+    const common_block& sub = *it;
+    auto hit = [it] (const sub_pair& p)->bool { return p.addr->first==it; };
     if (std::none_of(sub_blocks.begin(),sub_blocks.end(),hit))
     { // now we must actually add a block to |sub_blocks|
-      const locator& sub_loc = place[h].first->second; // attitude of |sub|
-      block_modifier bm =
-	make_relative_to(sub->representative(place[h].second),sub_loc,
-			 elt,std::move(block_loc));
-      assert(sub->is_integral_orthogonal(bm.shift));
-      sub_blocks.emplace_back(sub,h,std::move(bm));
+      const auto& srm = sub.representative(place[h].second);
+      sub_blocks.emplace_back(slot,int_orth_shift(srm,elt,int_nr));
     }
   }
 } // |Rep_table::append_block_containing|
 
-// after incorporating data from |subs|, append |tail| singleton to |this->block_list|
+// incorporate data from |subs|, then append the |tail| singleton to
+// |this->block_list|, and extend |place| table for any new block elements
 void Rep_table::swallow_then_append_singleton
-  (const sl_list<sub_triple>& subs, const locator& loc,
-   sl_list<located_block>&& tail)
+  (const sl_list<sub_pair>& subs, unsigned int int_nr,
+   std::list<common_block>&& tail)
 {
   assert(tail.size()==1);
-  common_block& block = tail.front().first;
+  common_block& block = tail.front();
 
   // swallow |subs|, and remove them from |block_list| array using |block_erase|
   for (const auto& sub : subs) // swallow sub-blocks
   {
-    auto& sub_block = *sub.bp;
+    auto it = sub.addr->first; // iterator into |block_list|
+    auto& sub_block = *it;
     BlockEltList embed; embed.reserve(sub_block.size()); // translation array
     for (BlockElt z=0; z<sub_block.size(); ++z)
     {
-      StandardReprMod rep = sub.bp->representative(z);
-      shift(sub.bm.shift,rep); // apply initial shift to |rep|
-      transform<false>(sub.bm.w,rep); // transform towards our new block
-      const BlockElt z_rel = block.lookup(rep);
-      assert(z_rel!=UndefBlock); // our block is full, lookup should work
+      StandardReprMod rep = sub_block.representative(z);
+      shift(sub.shift,rep); // apply shift associated to sub-block of |rep|
+      const BlockElt z_rel = block.lookup(rep); // its location in our block
+      assert(z_rel!=UndefBlock); // since we added sub-block elements into block
       embed.push_back(z_rel); // record the number of the block element found
     }
 
-    block.swallow // incorporate the stored information for |sub_block|
-      (std::move(sub_block), sub.bm,embed, &KL_poly_hash,&poly_hash);
-    block_erase(place[sub.h].first); // remove |sub| while correcting iterators
-  }
+    block.swallow // incorporate into |block| stored information for |sub_block|
+      (std::move(sub_block), sub.shift,embed, &KL_poly_hash,&poly_hash);
 
-  // only after the |block_erase| upheavals are past is linking in the new block safe
-  // also, it can only go to the end of the list, to not invalidate any iterators
-  const auto new_block_it=block_list.end(); // this will point to new block
-  block_list.splice(new_block_it,tail,tail.begin()); // link in |block| at end
+    block_list.erase(it); // remove |sub|
+  } // |for(sub:subs)|
+
+/*
+  Only after the |block_erase| upheavals are past, it has become safe to link in
+  the new block. Also, it can only go to the end of the list, so as to not
+  divorce any existing blocks from the iterators to them stored in |place|.
+*/
+  const auto new_block_it=tail.begin(); // points to new block, and continues to
+  block_list.splice(block_list.end(),std::move(tail)); // link in |block| at end
+  assert(&*new_block_it==&block); // the node with |block| has remained in place
 
   // now make sure for all |elements| that |place| fields are set for new block
   for (BlockElt z=block.size(); z-->0; )
@@ -1849,105 +1823,75 @@ void Rep_table::swallow_then_append_singleton
 	gamlam.dot(root_datum().coroot(alpha)); // asserts it is integral
     }
 #endif
-    auto rp =
-      Reduced_param::co_reduce(*this,block.representative(z),loc);
-    auto h = reduced_hash.find(rp);
-    assert(h!=reduced_hash.empty);
-    place[h] = std::make_pair(new_block_it,z);
+    auto h = reduced_hash.match // use moving version of |HashTable::match|
+      (Reduced_param::reduce_at_FA(*this,block.representative(z),int_nr));
+    if (h==place.size()) // then we have a fresh |Reduced_param| value
+      place.emplace_back(new_block_it,z); // point to our block and element
+    else
+    { // the |Reduced_param| already has a slot in |place|; redirect it
+      place[h].first = new_block_it;
+      place[h].second = z;
+    }
   }
 } // |Rep_table::swallow_blocks_and_append|
 
-// erase node in |block_list| after |pos|, avoiding dangling iterators in |place|
-void Rep_table::block_erase (bl_it pos)
-{ /* since |sl_list<..>| iterators are attached to node in the list preceding the
-     one where dereferencing the iterator will lead, erasing at |pos| will
-     invalidate iterators accessing the next node (if any), which can be found
-     from elements in the block of that next node; their iterators must be
-     replaced by |pos|, which itself remains a valid iterator after erasure.
-   */
-  assert (not block_list.at_end(pos));
-  const auto next_pos = std::next(pos); // this iterator will become invalid
-  if (not block_list.at_end(next_pos))
-  { // then make sure in |place| instances of |next_pos| are replaced by |pos|
-#if 0 // place indices could be found from |block| below, but no longer possible
-    const auto& block = next_pos->first; // its elements would link to |next_pos|
-    for (BlockElt z=0; z<block.size(); ++z)
-    {
-      auto seq = find_reduced_hash(block.representative(z)); // now invalid
-      assert(seq<place.size()); // all elements in |block_list| must have |place|
-      if (place[seq].first==next_pos) // could be false if |block| was swallowed
-	place[seq].first=pos; // replace iterator that is about to be invalidated
-    }
-#else // so we instead just run through all entries in |place| to check
-    for (auto& entry : place)
-      if (entry.first==next_pos)
-	entry.first=pos;
-#endif
-  }
-  block_list.erase(pos);
-} // |Rep_table::block_erase|
-
-
 blocks::common_block& Rep_table::lookup_full_block
-  (StandardRepr& sr,BlockElt& which, block_modifier& bm)
+  (const StandardRepr& sr,BlockElt& which, block_modifier& bm)
 {
-  make_dominant(sr); // without this we would not be in any valid block
-  auto srm = StandardReprMod::mod_reduce(*this,sr); // modulo $X^*$
-  locator loc;
-  auto rp = Reduced_param::reduce(*this,srm,sr.gamma(),loc); // sets |loc|
+  assert(is_dominant(sr));
 
+  StandardReprMod srm = StandardReprMod::mod_reduce(*this,sr); // modulo $X^*$
+  WeylWord ww;
+  TwoRankFlags integrality = // a descriptor of a fundamental alcove facet
+    weyl::FA_integral_system(root_datum(),sr.gamma(),ww);
+  locator loc = ic.FA_locator(ic.record_integrality(integrality));
+  extend(ww,loc); // now |loc.w| moves FA facet to original (non FA) facet
+
+  auto rp = // a value only used for hashing block elements up to W-equivalence
+    Reduced_param::reduce(*this,srm,loc); // also moves |srm| to FA integrality
   auto h = reduced_hash.find(rp);
-  if (h!=reduced_hash.empty and place[h].first->first.is_full())
-  { // then we can return a looked-up block, suitably modified
-    auto& block_loc = *place[h].first;
-    auto& block = block_loc.first;
-    assert(block.is_full());
-    auto stored_srm = block.representative(which = place[h].second);
-    bm = make_relative_to(stored_srm,block_loc.second, srm,std::move(loc));
-    return block; // use block of related |StandardReprMod| as ours
+  if (h==reduced_hash.empty or not place[h].first->is_full())
+  { // now first generate and add a new full block (swallowing any older ones)
+    add_block_FA(srm,integrality); // this stores the block in |place|
+    h = reduced_hash.find(rp); // block containing |srm| is now present
+    assert(h<place.size());
   }
-
-  // now first generate and add a new full block (swallowing any older ones)
-  add_block(srm,loc);
-  h = reduced_hash.find(rp); // block containing |srm| is now present
-  assert(h<place.size());
+  auto& block = *place[h].first;
   which = place[h].second;
-
-  auto& block_loc = *place[h].first;
-  auto& block = block_loc.first;
   assert(block.is_full());
   auto stored_srm = block.representative(which);
-  bm = make_relative_to(stored_srm,block_loc.second, srm,std::move(loc));
+  bm = make_relative_to(stored_srm, srm,std::move(loc));
   return block;
 } // |Rep_table::lookup_full_block|
 
 blocks::common_block& Rep_table::lookup
-  (StandardRepr& sr,BlockElt& which, block_modifier& bm)
+  (const StandardRepr& sr,BlockElt& which, block_modifier& bm)
 {
-  normalise(sr); // gives a valid block, and smallest partial block
+  assert(is_dominant(sr));
 
-  auto srm = StandardReprMod::mod_reduce(*this,sr); // modulo $X^*$
-  locator loc;
-  auto rp = Reduced_param::reduce(*this,srm,sr.gamma(),loc); // sets |loc|
+  StandardReprMod srm = StandardReprMod::mod_reduce(*this,sr); // modulo $X^*$
+  WeylWord ww;
+  TwoRankFlags integrality = // a descriptor of a fundamental alcove facet
+    weyl::FA_integral_system(root_datum(),sr.gamma(),ww);
+  locator loc = ic.FA_locator(ic.record_integrality(integrality));
+  extend(ww,loc); // now |loc.w| moves FA facet to original (non FA) facet
+
+  auto rp = // a value only used for hashing block elements up to W-equivalence
+    Reduced_param::reduce(*this,srm,loc); // also moves |srm| to FA integrality
 
   assert(reduced_hash.size()==place.size()); // should be in sync at this point
   auto h = reduced_hash.find(rp); // look up modulo $X^*+integral^\perp$
-  if (h!=reduced_hash.empty) // then we have found our family of blocks
-  {
+  if (h==reduced_hash.empty)
+  { // now first generate and add a new full block (swallowing any older ones)
+    BitMap subset;
+    add_block_FA_below(srm,&subset,integrality); // this stores the block
+    h = reduced_hash.find(rp); // block containing |srm| is now present
     assert(h<place.size());
-    auto& block_loc = *place[h].first;
-    auto& block = block_loc.first;
-    auto stored_srm = block.representative(which = place[h].second);
-    bm = make_relative_to(stored_srm,block_loc.second, srm,std::move(loc));
-    return block; // use block of related |StandardReprMod| as ours
   }
-
-  BitMap subset;
-  auto& block = add_block_below(srm,&subset,loc);
-  which = last(subset);
-  assert(block.representative(which)==srm); // we should find |srm| here
-  bm = block_modifier(block); // we are relative to ourselves
-  return block;
+  auto& block = *place[h].first;
+  auto stored_srm = block.representative(which = place[h].second);
+  bm = make_relative_to(stored_srm, srm,std::move(loc));
+  return block; // use block of related |StandardReprMod| as ours
 } // |Rep_table::lookup|
 
 /* In the following type the second component is a multiplicity so we are
@@ -2059,109 +2003,16 @@ std::vector<BlockElt_pol> contributions
   return result;
 } // |contributions|, extended block
 
-sl_list<std::pair<StandardRepr,int> > Rep_table::deformation_terms
-  ( blocks::common_block& block, const BlockElt y,
-    const block_modifier& bm, const RatWeight& gamma)
-{ assert(y<block.size()); // and |y| is final, see |assert| below
-  assert(is_dominant_ratweight(root_datum(),gamma));
-
-  sl_list<std::pair<StandardRepr,int> > result;
-  if (block.length(y)==0)
-    return result; // easy case, null result
-
-  std::vector<BlockElt_pol> contrib = // precompute to-final mapping up to |y|
-    contributions(block,block.singular(bm,gamma),y);
-  sl_list<BlockElt> finals;
-  for (BlockElt z=0; z<contrib.size(); ++z)
-    if (not contrib[z].empty() and contrib[z].front().first==z)
-      finals.push_front(z); // extract the final block elements in reverse order
-
-  assert(not finals.empty() and finals.front()==y); // otherwise don't call us
-  const kl::KL_table& kl_tab =
-    block.KL_tab(&KL_poly_hash,y+1); // fill silently up to |y|
-
-  std::unique_ptr<unsigned int[]> index // a sparse array, map final to position
-    (new unsigned int [block.size()]); // unlike |std::vector| do not initialise
-
-  unsigned pos=0;
-  for (auto z : finals)
-    index[z]=pos++;
-
-  // since we evaluate at $s=-1$ eventually, we can use integer coefficients
-  std::vector<int> acc(finals.size(),0);
-  std::vector<int> remainder(finals.size(),0); // coeff.s by |finals| position
-  remainder.front()=1; // we initialised remainder = 1*sr_y
-  auto y_parity=block.length(y)%2;
-
-  pos=0;
-  // basically |for(BlockElt z:finals)|, but |pos| needs increment on |continue|
-  for (auto it=finals.begin(); not finals.at_end(it); ++it,++pos)
-  {
-    const int c_cur = remainder[pos]; // coefficient of |z| in |remainder|
-    if (c_cur==0)
-      continue;
-    const BlockElt z=*it; // element |pos| of |finals|; value decreases in loop
-    const bool contribute = block.length(z)%2!=y_parity;
-    for (BlockElt x=z+1; x-->0; ) // for |x| from |z| down to |0| inclusive
-    {
-      const kl::KLPol& pol = kl_tab.KL_pol(x,z); // regular KL polynomial
-      int eval = 0;
-      for (polynomials::Degree d=pol.size(); d-->0; )
-	eval = static_cast<int>(pol[d]) - eval; // evaluate at $q = -1$
-      if (eval==0)
-	continue; // polynomials with $-1$ as root do not contribute; skip
-      if ((block.length(z)-block.length(x))%2!=0) // when |l(z)-l(x)| odd
-	eval=-eval; // flip sign (do alternating sum of KL column at |-1|)
-      for (auto jt=contrib[x].wcbegin(); not contrib[x].at_end(jt); ++jt)
-      {
-	auto j=index[jt->first]; // position where |P(x,z)| contributes
-	assert(j>=pos); // triangularity of KLV polynomials
-	int c =c_cur*eval*jt->second;
-	remainder[j] -= c;
-	if (contribute) // optimisation will apply loop unswitching to this test
-	  acc[j] += c; // here we contribute
-      }
-    }
-    assert(remainder[pos]==0); // check relation of being inverse
-  }
-
-/*
-   Transform coefficients of |acc| to polynomial |result|, taking into account
-   the differences of |orientation_number| values between |y| and (current) |x|.
-
-   The following could be done inside the previous loop at the end of its body,
-   since |acc[pos]| has its definitive value after the iteration for |pos|.
-   However we keep loops separate to maybe increase locality of the one above.
-*/
-  {
-    const unsigned int orient_y = orientation_number(block.sr(y,bm,gamma));
-
-    auto it=finals.begin();
-    for (const int c : acc) // accumulator |acc| runs parallel to |finals|
-    {
-      const auto z = *it; ++it;
-      if (c!=0) // test must follow |++it| !
-      {
-	const auto sr_z = block.sr(z,bm,gamma);
-	auto coef = c*arithmetic::exp_i(orient_y-orientation_number(sr_z));
-	result.emplace_back(sr_z,coef);
-      }
-    }
-    assert(it==finals.end());
-  }
-
-  return result;
-} // |deformation_terms|, common block version
 
 // a function trying to take advantage of a height bound; its milage varies
 sl_list<SR_poly::value_type> Rep_table::block_deformation_to_height
-  (StandardRepr p, SR_poly& queue, level height_bound)
+  (const StandardRepr& p, SR_poly& queue, level height_bound)
 // we assume that |queue| contains no terms of height exceeding |height_bound|
 {
+  assert(is_dominant(p));
   BlockElt start; block_modifier bm;
   const auto& gamma = p.gamma();
-  assert(is_dominant_ratweight(root_datum(),gamma));
-  auto& block = lookup_full_block(p,start,bm); // also makes |p| dominant
+  auto& block = lookup_full_block(p,start,bm);
   kl::KL_table& KL_Q_tab // table of KL $Q$-polynomials; empty table first time
     = block.dual_KL_tab(&KL_poly_hash); // share the |block| polynomial pool
 
@@ -2267,14 +2118,13 @@ sl_list<SR_poly::value_type> Rep_table::block_deformation_to_height
 } // |Rep_table::block_deformation_to_height|
 
 // compute and return sum of KL polynomials at $s$ for final parameter |sr|
-SR_poly Rep_table::KL_column_at_s(StandardRepr sr) // |sr| must be final
+SR_poly Rep_table::KL_column_at_s(const StandardRepr& sr)
 {
-  normalise(sr); // implies that |sr| it will appear at the top of its own block
   assert(is_final(sr));
 
   BlockElt z; block_modifier bm;
   auto& block = lookup(sr,z,bm);
-  assert((involution_table().matrix(kgb().inv_nr(block.x(z)))*bm.shift+bm.shift)
+  assert((i_tab.matrix(KGB_set.inv_nr(block.x(z)))*bm.shift+bm.shift)
 	 .is_zero());
 
   const auto& gamma=sr.gamma();
@@ -2306,9 +2156,8 @@ SR_poly Rep_table::KL_column_at_s(StandardRepr sr) // |sr| must be final
   return result;
 } // |Rep_table::KL_column_at_s|
 
-bool Rep_table::has_KL_column(StandardRepr sr) // |sr| must be final
+bool Rep_table::has_KL_column(const StandardRepr& sr)
 {
-  normalise(sr); // implies that |sr| will appear at the top of its own block
   assert(is_final(sr));
 
   BlockElt z; block_modifier bm;
@@ -2316,18 +2165,18 @@ bool Rep_table::has_KL_column(StandardRepr sr) // |sr| must be final
   return block.has_KL_column(z);
 }
 
-bool Rep_table::has_KL_Q_column(StandardRepr sr) // |sr| must be final
+bool Rep_table::has_KL_Q_column(const StandardRepr& sr)
 {
-  normalise(sr); // implies that |sr| will appear at the top of its own block
+  assert(is_final(sr));
 
   BlockElt z; block_modifier bm;
   auto& block = lookup(sr,z,bm);
   return block.has_KL_Q_column(z);
 }
 
-SR_poly Rep_table::KL_column_at_s_to_height (StandardRepr p, level height_bound)
+SR_poly Rep_table::KL_column_at_s_to_height
+  (const StandardRepr& p, level height_bound)
 {
-  normalise(p); // implies that |p| it will appear at the top of its own block
   assert(is_final(p));
 
   SR_poly result;
@@ -2335,7 +2184,7 @@ SR_poly Rep_table::KL_column_at_s_to_height (StandardRepr p, level height_bound)
     return result;
 
   BlockElt start; block_modifier bm;
-  auto& block = lookup_full_block(p,start,bm); // also makes |p| dominant
+  auto& block = lookup_full_block(p,start,bm);
 
   const auto& gamma = p.gamma();
   assert(is_dominant_ratweight(root_datum(),gamma));
@@ -2416,7 +2265,107 @@ simple_list<std::pair<BlockElt,kl::KLPol> >
   return result;
 } // |Rep_table::KL_column|
 
+sl_list<std::pair<StandardRepr,int> >
+  Rep_table::deformation_terms(StandardRepr&& sr)
+{
+  deform_readjust(sr); // necessary to ensure the following |assert| will hold
+  assert(is_final(sr)); // in particular implies that |sr.gamma())| is dominant
 
+  BlockElt cur; block_modifier bm; auto& block = lookup(sr,cur,bm);
+  assert(cur<block.size());
+  assert((i_tab.matrix(KGB_set.inv_nr(block.x(cur)))*bm.shift
+	 +bm.shift).is_zero());
+  const auto& gamma = sr.gamma();
+
+  sl_list<std::pair<StandardRepr,int> > result;
+  if (block.length(cur)==0)
+    return result; // easy case, null result
+
+  std::vector<BlockElt_pol> contrib = // precompute to-final mapping up to |cur|
+    contributions(block,block.singular(bm,gamma),cur);
+  sl_list<BlockElt> finals;
+  for (BlockElt z=0; z<contrib.size(); ++z)
+    if (not contrib[z].empty() and contrib[z].front().first==z)
+      finals.push_front(z); // extract the final block elements in reverse order
+
+  assert(not finals.empty() and finals.front()==cur);
+  const kl::KL_table& kl_tab =
+    block.KL_tab(&KL_poly_hash,cur+1); // fill silently up to |cur|
+
+  std::unique_ptr<unsigned int[]> index // a sparse array, map final to position
+    (new unsigned int [block.size()]); // unlike |std::vector| do not initialise
+
+  unsigned pos=0;
+  for (BlockElt z : finals)
+    index[z]=pos++;
+
+  // since we evaluate at $s=-1$ eventually, we can use integer coefficients
+  std::vector<int> acc(finals.size(),0);
+  std::vector<int> remainder(finals.size(),0); // coeff.s by |finals| position
+  remainder.front()=1; // we initialised remainder = 1*sr_y
+  auto cur_parity=block.length(cur)%2;
+
+  pos=0;
+  // basically |for(BlockElt z:finals)|, but |pos| needs increment on |continue|
+  for (auto it=finals.begin(); not finals.at_end(it); ++it,++pos)
+  {
+    const int c_z = remainder[pos]; // coefficient of |-it| in |remainder|
+    if (c_z==0)
+      continue;
+    const BlockElt z=*it; // element |pos| of |finals|; value decreases in loop
+    const bool contribute = block.length(z)%2!=cur_parity;
+    for (BlockElt x=z+1; x-->0; ) // for |x| from |z| down to |0| inclusive
+    {
+      const kl::KLPol& pol = kl_tab.KL_pol(x,z); // regular KL polynomial
+      int eval = 0;
+      for (polynomials::Degree d=pol.size(); d-->0; )
+	eval = static_cast<int>(pol[d]) - eval; // evaluate at $q = -1$
+      if (eval==0)
+	continue; // polynomials with $-1$ as root do not contribute; skip
+      if ((block.length(z)-block.length(x))%2!=0) // when |l(z)-l(x)| odd
+	eval=-eval; // flip sign (do alternating sum of KL column at |-1|)
+      for (auto jt=contrib[x].wcbegin(); not contrib[x].at_end(jt); ++jt)
+      {
+	auto j=index[jt->first]; // position where |P(x,z)| contributes
+	assert(j>=pos); // triangularity of KLV polynomials
+	int c =c_z*eval*jt->second;
+	remainder[j] -= c;
+	if (contribute) // optimisation will apply loop unswitching to this test
+	  acc[j] += c; // here we contribute
+      }
+    }
+    assert(remainder[pos]==0); // check relation of being inverse
+  }
+
+/*
+   Transform coefficients of |acc| to polynomial |result|, taking into account
+   the differences of |orientation_number| values between |z| and |cur|.
+
+   The following could be done inside the previous loop at the end of its body,
+   since |acc[pos]| has its definitive value after the iteration for |pos|.
+   However we keep loops separate to maybe increase locality of the one above.
+*/
+  {
+    const unsigned int orient_cur = orientation_number(block.sr(cur,bm,gamma));
+
+    auto it = acc.begin(); // accumulator |acc| runs parallel to |finals| below
+    for (const BlockElt z : finals)
+    {
+      const int c = *it++;
+      if (c!=0) // test must follow |++it| !
+      {
+	const auto sr_z = block.sr(z,bm,gamma);
+	auto coef = c*arithmetic::exp_i(orient_cur-orientation_number(sr_z));
+	result.emplace_back(sr_z,coef);
+      }
+    }
+    assert(it==acc.end());
+  }
+
+  return result;
+} // |deformation_terms|
+
+// recursively compute full deformation contributions on straight line to $\nu=0$
 const deformation_unit& Rep_table::deformation(StandardRepr z)
 {
   assert(is_final(z));
@@ -2432,26 +2381,17 @@ const deformation_unit& Rep_table::deformation(StandardRepr z)
 
   interpreter::check_interrupt(); // make this recursive function interruptible
 
-  KT_nr_pol P;
-  // now we must compute and set |result.def_contrib| before returning
+  KT_nr_pol P; // accumulator for $K$-types produced by deformation
   RatNumList rp=reducibility_points(z);
   // working towards $\nu=0$ might improve chances for reusage of early results:
   for (unsigned i=rp.size(); i-->0; )
-  {
-    StandardRepr zi = scale(z,rp[i]);
-    deform_readjust(zi); // necessary to ensure the following |assert| will hold
-    assert(is_final(zi)); // ensures that |deformation_terms| won't refuse
-    BlockElt new_z; block_modifier bm;
-    auto& block = lookup(zi,new_z,bm);
-    assert((involution_table().matrix(kgb().inv_nr(block.x(new_z)))*bm.shift
-	    +bm.shift).is_zero());
-    for (auto& term : deformation_terms(block,new_z,bm,zi.gamma()))
+    for (auto& term : deformation_terms(scale(z,rp[i])))
     {
-      const deformation_unit& def = deformation(term.first); // recursion
+      const deformation_unit& def =
+	deformation(std::move(term.first)); // recursion
       P.add_multiple(def.LKTs(),term.second);
       P.add_multiple(def.deformation_contribution(),2*term.second);
     }
-  }
 
   pool[h].set_def_contrib(std::move(P));
   return pool[h];
@@ -2534,9 +2474,7 @@ SR_poly twisted_KL_column_at_s
   (const Rep_context& rc, StandardRepr z, const WeightInvolution& delta)
   // |z| must be delta-fixed, nonzero and final
 {
-  rc.normalise(z);
-  if (not rc.is_final(z))
-    throw std::runtime_error("Parameter is not final");
+  assert(rc.is_final(z));
   auto zm = StandardReprMod::mod_reduce(rc,z);
   common_context ctxt(rc,z.gamma());
   blocks::common_block block(ctxt,zm); // build full block
@@ -2546,10 +2484,9 @@ SR_poly twisted_KL_column_at_s
 
 // Look up or compute and return the alternating sum of twisted KL polynomials
 // at the inner class involution for final parameter |z|, evaluated at $q=s$
-SR_poly Rep_table::twisted_KL_column_at_s(StandardRepr sr)
+SR_poly Rep_table::twisted_KL_column_at_s(const StandardRepr& sr)
   // |z| must be inner-class-twist-fixed, nonzero and final
 {
-  normalise(sr);
   assert(is_final(sr) and sr==inner_twisted(sr));
   BlockElt y0; block_modifier bm;
   auto& block = lookup(sr,y0,bm);
@@ -2602,16 +2539,28 @@ SR_poly Rep_table::twisted_KL_column_at_s(StandardRepr sr)
   return result;
 } // |Rep_table::twisted_KL_column_at_s|
 
-sl_list<std::pair<StandardRepr,int> > Rep_table::twisted_deformation_terms
-    (blocks::common_block& block, ext_block::ext_block& eblock,
-     BlockElt y, // in numbering of |block|, not |eblock|
-     const block_modifier& bm, const RatWeight& gamma)
-{
-  assert(eblock.is_present(y));
-  const BlockElt y_index = eblock.element(y);
+sl_list<std::pair<StandardRepr,int> >
+  Rep_table::twisted_deformation_terms(const StandardRepr& sr)
+{ // contrary to |deformation_terms|, adjusting to final is caller's duty
+  assert(is_final(sr));
+  BlockElt cur; block_modifier bm; auto& block = lookup(sr,cur,bm);
+
+#ifndef NDEBUG
+  {
+    auto rep = block.representative(cur);
+    shift(bm.shift,rep);
+    transform<false>(bm.w,rep);
+    assert(rep==StandardReprMod::mod_reduce(*this,sr));
+  }
+#endif
+  auto& eblock = block.extended_block(bm,&poly_hash);
+
+  assert(eblock.is_present(cur));
+  const BlockElt y = eblock.element(cur);
+  const auto& gamma = sr.gamma();
 
   sl_list<std::pair<StandardRepr,int> > result;
-  if (block.length(y)==0)
+  if (block.length(cur)==0)
     return result; // easy case, null result
 
   RankFlags singular_orbits; // flag singulars among orbits
@@ -2627,13 +2576,13 @@ sl_list<std::pair<StandardRepr,int> > Rep_table::twisted_deformation_terms
   }
 
 
-  auto contrib = repr::contributions(eblock,singular_orbits,y_index);
+  auto contrib = repr::contributions(eblock,singular_orbits,y);
   sl_list<BlockElt> finals; // these have numbering for |eblock|!
   for (BlockElt z=0; z<contrib.size(); ++z)
     if (not contrib[z].empty() and contrib[z].front().first==z)
       finals.push_front(z); // accumulate in reverse order
 
-  const auto& kl_tab = eblock.kl_table(&poly_hash,y_index+1);
+  const auto& kl_tab = eblock.kl_table(&poly_hash,y+1);
 
 
   std::unique_ptr<unsigned int[]> index // a sparse array, map final to position
@@ -2647,17 +2596,17 @@ sl_list<std::pair<StandardRepr,int> > Rep_table::twisted_deformation_terms
   std::vector<int> acc(finals.size(),0);
   std::vector<int> remainder(finals.size(),0); // coeff.s by |survivor| position
   remainder.front()=1; // we initialised remainder = 1*sr_y
-  auto y_parity=block.length(y)%2;
+  auto cur_parity=block.length(cur)%2;
 
   pos=0;
   // basically |for(BlockElt z:finals)|, but |pos| needs increment on |continue|
   for (auto it=finals.begin(); not finals.at_end(it); ++it,++pos)
   {
-    const int c_cur = remainder[pos]; // coefficient of |z| in |remainder|
-    if (c_cur==0)
+    const int c_z = remainder[pos]; // coefficient of |*it| in |remainder|
+    if (c_z==0)
       continue;
     const BlockElt z=*it; // element |pos| of |finals|; value decreases in loop
-    const bool contribute = block.length(eblock.z(z))%2!=y_parity;
+    const bool contribute = block.length(eblock.z(z))%2!=cur_parity;
     for (auto x : kl_tab.nonzero_column(z))
     { int val = 0;
       ext_kl::Pol P = kl_tab.P(x,z);
@@ -2671,7 +2620,7 @@ sl_list<std::pair<StandardRepr,int> > Rep_table::twisted_deformation_terms
       {
 	auto j=index[jt->first]; // position where |P(x,z)| contributes
 	assert(j>=pos); // triangularity of KLV polynomials
-	int c =c_cur*val*jt->second;
+	int c =c_z*val*jt->second;
 	remainder[j] -= c;
 	if (contribute) // optimisation will apply loop unswitching to this test
 	  acc[j] += c; // here we contribute
@@ -2680,55 +2629,26 @@ sl_list<std::pair<StandardRepr,int> > Rep_table::twisted_deformation_terms
     assert(remainder[pos]==0); // check relation of being inverse
   }
   {
-    const unsigned int orient_y = orientation_number(block.sr(y,bm,gamma));
+    const unsigned int orient_cur = orientation_number(block.sr(cur,bm,gamma));
 
-    auto it=acc.begin();
-    for (const int f : finals) // accumulator |acc| runs parallel to |finals|
+    auto it = acc.begin(); // accumulator |acc| runs parallel to |finals| below
+    for (const BlockElt f : finals)
     {
       const int c = *it++;
-      if (c==0)
-	continue;
-      const auto sr_z =
-	block.sr(eblock.z(f),bm,gamma); // renumber |f| to |block|
-
-      auto coef = c*arithmetic::exp_i(orient_y-orientation_number(sr_z));
-      result.emplace_back(sr_z,coef);
+      if (c!=0)
+      {
+	const auto sr_zf =
+	  block.sr(eblock.z(f),bm,gamma); // renumber |f| to |block|
+	auto coef = c*arithmetic::exp_i(orient_cur-orientation_number(sr_zf));
+	result.emplace_back(sr_zf,coef);
+      }
     }
     assert(it==acc.end());
   }
 
   return result;
-} // |twisted_deformation_terms(blocks::common_block&,...)|
+} // |twisted_deformation_terms|
 
-#if 0
-SR_poly Rep_table::twisted_deformation_terms (unsigned long sr_hash)
-{ // the |StandardRepr| |hash[sr_hash]| is necessarily delta-fixed and final
-  SR_poly result;
-  SR_poly remainder(hash[sr_hash]);
-  auto y_parity=lengths[sr_hash]%2;
-
-  while(not remainder.empty())
-  {
-    auto const& leading = *remainder.cbegin(); // least term is leading term
-    auto h=hash.find(leading.first); // highest term of |remainder|
-    assert(h!=hash.empty); // we remain within the already tabled parameters
-    auto c_cur = leading.second;
-    const SR_poly& KL_cur = twisted_KLV_list[h];
-    remainder.add_multiple(KL_cur,-c_cur);
-    assert(remainder.empty() or hash.find(remainder.cbegin()->first)!=h);
-    if (lengths[h]%2!=y_parity)
-      result.add_multiple(KL_cur,c_cur);
-  }
-  unsigned int orient_y = orientation_number(hash[sr_hash]);
-  for (auto& term : result)
-  {
-    unsigned int orient_express=orient_y-orientation_number(term.first);
-    (term.second*= arithmetic::exp_i(orient_express)).times_1_s();
-  }
-
-  return result;
-} // |twisted_deformation_terms|, version without block
-#endif
 
 const deformation_unit&
   Rep_table::twisted_deformation(StandardRepr z, bool& flip)
@@ -2738,7 +2658,7 @@ const deformation_unit&
   if (z.gamma().denominator() > (1LL<<rank()))
     z = weyl::alcove_center(*this,z);
 
-  const auto& delta = inner_class().distinguished();
+  const auto& delta = ic.distinguished();
 
   auto h = alcove_hash.match(deformation_unit(*this,z,true));
   if (not pool[h].is_delta_fixed()) // previous value was from untwisted case
@@ -2753,8 +2673,8 @@ const deformation_unit&
   }
 
   KT_nr_pol P { std::less<K_type_nr>() }; // order terms using |K_type_hash|
-  { // compute the LKTs with possible sign flips, using |extended_restrict_to_K|
-    auto z_K = ext_block::extended_restrict_to_K(*this,z,delta);
+  { // compute the LKTs with possible sign flips, using |extended_scale_to_0|
+    auto z_K = ext_block::extended_scale_to_0(*this,z,delta);
     for (auto&& term : z_K) // look up K-types, map coefs to |int|, and reorder
       P.add_term(K_type_hash.match(std::move(term.first)),
 		 term.second.s_to_minus_1());
@@ -2770,27 +2690,13 @@ const deformation_unit&
   {
     std::pair<StandardRepr,bool> p =
       ext_block::scaled_extended_finalise(*this,z,delta,rp[i]);
-    StandardRepr zi = std::move(p.first);
-    BlockElt index; block_modifier bm;
-    auto& block = lookup(zi,index, bm);
-
-#ifndef NDEBUG
-    {
-      auto rep = block.representative(index);
-      shift(bm.shift,rep);
-      transform<false>(bm.w,rep);
-      assert(rep==StandardReprMod::mod_reduce(*this,zi));
-    }
-#endif
-    auto& eblock = block.extended_block(bm,&poly_hash);
-
-    for (auto&& term :
-	   twisted_deformation_terms(block,eblock,index,bm,zi.gamma()))
+    for (auto&& term : twisted_deformation_terms(p.first))
     {
       bool flip_def=p.second; // initialise to flip from scaling |z| by |rp[i]|
       const auto& def =
-	twisted_deformation(term.first,flip_def); // recursion
-      if (flip_def) term.second = -term.second;
+	twisted_deformation(std::move(term.first),flip_def); // recursion
+      if (flip_def) // test result of |p.second| altered by |twisted_deformation|
+	term.second = -term.second; // negate if a flip comes out
       P.add_multiple(def.LKTs_at_minus_1(),term.second);
       P.add_multiple(def.twisted_deformation_contribution(),2*term.second);
     }
@@ -2835,6 +2741,18 @@ K_type_nr_poly Rep_table::twisted_full_deformation(const StandardRepr& z)
   return result;
 } // |Rep_table::twisted_full_deformation (StandardRepr z)|
 
+int_Vector Rep_table::block_frequencies() const
+{ int_Vector result; result.reserve(16);
+  for (const auto& block : block_list)
+  { auto sz = block.size();
+    if (sz>=result.size())
+      result.resize(sz+1,0);
+    ++result[sz];
+  }
+  return result;
+}
+
+
 K_type_poly export_K_type_pol(const Rep_table& rt,const K_type_nr_poly& P)
 {
   K_type_poly::poly result; // an instance of |std::vector|
@@ -2852,20 +2770,20 @@ common_context::common_context (const Rep_context& rc, const RatWeight& gamma)
 , sub(rc.root_datum(),simply_int)
 {} // |common_context::common_context|
 
-// constructor for block defined by |loc| that was set by |Reduced_param::reduce|
-common_context::common_context
-  (const Rep_context& rc, const locator& loc)
+// constructor for block at FA integrality stored in inner class at |int_nr|
+common_context::common_context (const Rep_context& rc, unsigned int int_nr)
 : rep_con(rc)
-, simply_int(rc.inner_class().int_item(loc.int_syst_nr).image_simples(loc.w))
+, simply_int(rc.inner_class().int_item(int_nr).image_simples(WeylElt()))
 , sub(rc.root_datum(),simply_int) // construct and store image subsystem
 {} // |common_context::common_context|
 
+// get status of integrally-simple |s| for |x|, and whether some type 1 or C-
 std::pair<gradings::Status::Value,bool>
   common_context::status(weyl::Generator s, KGBElt x) const
 {
-  const auto& conj = sub.to_simple(s); // word in full system
+  const auto& conj = sub.to_simple(s); // conjugator to simple in full system
   KGBElt conj_x = kgb().cross(conj,x);
-  const auto t=sub.simple(s);
+  const auto t=sub.simple(s); // the simple root that |s| conjugates to
   const auto stat = kgb().status(t,conj_x);
   return std::make_pair(stat,
 			stat==gradings::Status::Real
@@ -2888,7 +2806,7 @@ StandardReprMod common_context::cross
   pos_neg &= i_tab.real_roots(kgb().inv_nr(z.x())); // only real roots for |z|
   gamma_lambda -= root_sum(full_datum,pos_neg); // correction for $\rho_r$'s
   subsys().simple_reflect(s,gamma_lambda.numerator()); // integrally simple
-  return repr::StandardReprMod::build(rc(),new_x,gamma_lambda);
+  return StandardReprMod::build(rc(),new_x,std::move(gamma_lambda));
 }
 
 // whether integrally simple root |s|, supposed real, is parity for |z|
@@ -2922,7 +2840,7 @@ StandardReprMod common_context::down_Cayley
   real_flip ^= i_tab.real_roots(kgb().inv_nr(new_x));
   pos_neg &= real_flip; // posroots that change real status and map to negative
   gamma_lambda += root_sum(full_datum,pos_neg); // correction of $\rho_r$'s
-  return repr::StandardReprMod::build(rc(),new_x,gamma_lambda);
+  return StandardReprMod::build(rc(),new_x,std::move(gamma_lambda));
 }
 
 StandardReprMod common_context::up_Cayley
@@ -2953,13 +2871,13 @@ StandardReprMod common_context::up_Cayley
   if ((eval+rho_r_corr)%2==0) // parity condition says it should be 1
     gamma_lambda += RatWeight(subsys().simple_root(s),2); // add half-alpha
 
-  return repr::StandardReprMod::build(rc(),new_x,gamma_lambda);
+  return StandardReprMod::build(rc(),new_x,std::move(gamma_lambda));
 }
 
 
 Weight Rep_context::to_simple_shift
   (InvolutionNbr theta, InvolutionNbr theta_p, RootNbrSet S) const
-{ const InvolutionTable& i_tab = involution_table();
+{
   S &= (i_tab.real_roots(theta) ^i_tab.real_roots(theta_p));
   return root_sum(root_datum(),S);
 }
@@ -3021,3 +2939,5 @@ bool Ext_rep_context::shift_flip
 
   } // |namespace repr|
 } // |namespace atlas|
+
+//  LocalWords:  srm gamlam

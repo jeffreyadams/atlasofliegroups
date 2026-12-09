@@ -50,10 +50,11 @@ RootNbrSet makeOrthogonal(const RootNbrSet& o, const RootNbrSet& subsys,
 
 void toDistinguished(WeightInvolution&, const RootDatum&);
 
-/* Transform each element of |Delta| under $W$ until all are posroot numbers
-   Return for each step: index at which negroot was found, and reflection index.
-   List is in order so that the reflections transform original |Delta| into the
-   final one (which is the order in which the pairs were found).
+/* Transform each element of |Delta|, the basis of some system of positivity,
+   under $W$ until all are elements are posroots. Return for each step taken:
+   the index at which a negroot was found, and the index of the reflection
+   that was applied. Items for the successive reflections are added to the
+   list in the order they are found, from original system to distinguised one.
 */
 sl_list<std::pair<weyl::Generator,RootNbr> > to_positive_system
   (const RootSystem& rs, RootNbrList& Delta);
@@ -286,8 +287,10 @@ public:
 
   RootNbrSet simple_root_set() const; // NOT for iteration over it
   RootNbrList simple_root_list() const; // NOT for iteration over it
+
+  // the following two bitsets have the full root system as capacity
   RootNbrSet posroot_set() const; // NOT for iteration, may serve as mask
-  RootNbrSet fundamental_alcove_walls() const;
+  RootNbrSet fundamental_alcove_walls() const; // simples and lowest coroots
 
 // other accessors
 

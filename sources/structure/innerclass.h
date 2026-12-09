@@ -27,7 +27,7 @@
 #include "involutions.h"// containment of |InvolutionTable|, |Cartan_orbits|
 #include "subsystem.h"  // containment of |integral_datum_item|
 #include "poset.h"	// containment of Cartan poset
-#include "rootdata.h"	// containment of root datum and its dual
+#include "rootdata.h"	// containment of root datum and its dual, |cofold|
 #include "tits.h"	// containment of TitsGroup (and so TwistedWeylGroup)
 
 namespace atlas {
@@ -177,8 +177,8 @@ class InnerClass
   struct cofold_data
   { ext_gens orbits; RootDatum datum; WeylGroup W;
     cofold_data(const RootDatum& rd, const int_Matrix& delta)
-      : orbits(fold_orbits(rd,delta))
-      , datum(cofold(rd,orbits))
+      : orbits(rootdata::fold_orbits(rd,delta))
+      , datum(rootdata::cofold(rd,orbits))
       , W(datum.Cartan_matrix())
     {}
   };
@@ -232,6 +232,7 @@ class InnerClass
   // a general repository for involutions, organised by conjugacy class
   Cartan_orbits C_orb;
 
+  // a repository of information of integral subsystems of fund. alcove facets
   using integral_hash = HashTable<subsystem::integral_datum_entry,unsigned>;
   subsystem::integral_datum_entry::Pooltype integral_pool;
   integral_hash int_hash;
@@ -500,13 +501,20 @@ class InnerClass
   { return canonicalize
       (sigma,RankFlags(constants::lt_mask[semisimple_rank()])); }
 
+  unsigned int record_integrality(TwoRankFlags integality);
+  repr::locator FA_locator(unsigned int int_syst_nr);
+
+  // use affine Weyl group to move |gamma| to fundamental alcove, recording path
+  // used in |loc|, and return item characterising integrality datum of image
+  repr::codec build_codec(unsigned int int_nr,InvolutionNbr inv) const;
+  repr::codec integrality_codec
+    (const RatWeight& gamma, InvolutionNbr inv) const;
+
   subsystem::integral_datum_item& int_item (RatWeight gamma, repr::locator& loc);
   // same when |loc| has already been computed (pass just |loc.int_sys_nr|)
   const subsystem::integral_datum_item& int_item (unsigned int int_sys_nr) const
   { return int_table[int_sys_nr]; }
 
-  repr::codec integrality_codec
-    (const RatWeight& gamma, InvolutionNbr inv) const;
 
   // map root (number) from |root_datum()| to its |cofolded_datum()| counterpart
   RootNbr folded_root(RootNbr alpha) const;
