@@ -1896,7 +1896,7 @@ set test_Steve(KGBElt x, ratvec lambda, int HT, LocalVertexData Lvd, [[FaceVerts
     in for LF@d in LFKH
     do let freq = max(#LF\10,1)
        then answerd =
-       	   for v@j in LF
+       	   for v_full@j in LF
        	   do if (j%freq).= and fund_face_verbose
 	      then prints("at face #",j," of ",#LF," at time ",print_time_string(elapsed_ms() - start),
 	      "; vecHash size = ",{if steve_small_flag
@@ -1905,8 +1905,8 @@ set test_Steve(KGBElt x, ratvec lambda, int HT, LocalVertexData Lvd, [[FaceVerts
 				  fi}){;
 		   prints(steve_hash_small.sigsL())}
 	      fi;
-	      v:=v[:d+1];
-	      let gamma = face_bary(Lvd, v)
+	      let v = v_full[:d+1] { loop names are constant, so use a new name }
+	      then gamma = face_bary(Lvd, v)
 	      in if temp_Dirac_best_flag and Q(gamma,gamma) > DiracBD
 		     	  and (let () = extra:=Kchar_vec(x,lambda,HT,gamma)
 		     	       in not DiracBestTest(parameter(x,lambda,gamma),HT,Kpol_hash.index(extra[0])))

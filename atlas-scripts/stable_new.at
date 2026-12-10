@@ -1,0 +1,115 @@
+<basic.at
+<kl.at       { for |character_formula@Param| (cached partial KL computation) }
+<L_packet.at { for |L_packet@Param| }
+
+{ Faster algorithms for stable virtual characters.
+
+  An L-packet of standard modules is L_packet(p) (L_packet.at): the
+  parameters (x',lambda,nu) with x' in the fiber of p.x, so all have the
+  same y. A virtual character, written as a sum of standard modules, is stable
+  if and only if its coefficients are constant on every L-packet.
+
+  The functions in stable.at compute with entire blocks (dual block, KL
+  polynomials of the whole dual block). Here we only use
+   - the character formulas of the given irreducibles (character_formula,
+     which computes only the part of the block below each parameter and
+     caches it), and
+   - the L-packets of the standard modules that occur in those formulas.
+  So all linear algebra is done in the span of the standards in those
+  L-packets, which is typically much smaller than the block.
+
+  Main functions:
+    is_stable_std_new(P)   P a sum of standards
+    is_stable_new(P)       P a sum of irreducibles (also for a single Param)
+    stable_sums_new(irr)   irr a list of irreducibles; returns (M,irr) where
+                           the rows of M are a Z-basis of the integer vectors c
+                           such that sum c_i J(irr_i) is stable
+    stable_sums_new_irr(irr) the same, as a list of ParamPols of irreducibles
+    print_stable_sums_new(irr)
+}
+
+{ ------------------------------------------------------------------- }
+{ testing stability }
+
+{ P is a sum of standard modules: is it constant on each L-packet?
+  each L-packet is examined once; stops at the first failure }
+set is_stable_std_new (ParamPol P) = bool:
+( let terms=monomials(P), seen=P.null_module, ok=true, i=0 in
+  while ok and i<#terms
+  do let p=terms[i] in
+     if =seen[p] { first time we meet this L-packet }
+     then let L=L_packet(p), c=P[p] in
+        seen+:=L;
+        assert(!=seen[p],"parameter not in its own L-packet: "+p.to_string);
+        ok:=all(for q in L do P[q]=c od)
+     fi;
+     i+:=1
+  od; ok
+)
+
+{ P is a sum of irreducibles }
+set is_stable_new (ParamPol P) = bool: is_stable_std_new(character_formula(P))
+set is_stable_new (Param p) = bool: is_stable_std_new(character_formula(p))
+
+{ ------------------------------------------------------------------- }
+{ stable sums in the span of a set of irreducibles }
+
+{ list of the distinct L-packets meeting the given set of parameters }
+set L_packets_new ([Param] params) = [[Param]]:
+  if =#params then [] else
+  let packets=[[Param]]:[], seen=params[0].real_form.null_module in
+  for p in params
+  do if =seen[p]
+     then let L=L_packet(p) in seen+:=L; packets#:=L
+     fi
+  od; packets
+  fi
+
+{ irr=[p_1,...,p_k] distinct irreducible parameters (same real form).
+  Write J(p_i)=sum_q a_{iq} I(q). Then sum c_i J(p_i) is stable iff for every
+  L-packet L meeting some character formula, the coefficient sum_i c_i a_{iq}
+  is the same for all q in L. (Members of L not occurring in any formula have
+  a_{iq}=0, which forces the common value on L to be 0.)
+
+  We keep a matrix K (k x d) whose columns are a Z-basis of the solutions
+  found so far, and cut it down by one linear condition at a time; this
+  avoids building a large constraint matrix.
+
+  Returns (M,irr) with M a (d x k) matrix: row j gives the coefficients of the
+  j-th stable sum in terms of irr (same convention as stable_sums in stable.at).
+}
+set stable_sums_new ([Param] irr) = (mat,[Param]):
+  let k=#irr in
+  if =k then (null(0,0),irr) else
+  let G=irr[0].real_form
+  then cfs=[ParamPol]: for p in irr do character_formula(p) od
+  then K=id_mat(k), seen=G.null_module
+  then coefficients (Param q) = vec: for P in cfs do int_part(P[q]) od
+  in
+  for P in cfs
+  do for @q in P
+     do if =seen[q] and >n_columns(K)
+        then let L=L_packet(q) in
+           seen+:=L;
+           let v0=coefficients(L[0]) in
+           for l in L
+           do let w=(coefficients(l)-v0)*K in
+              if !=w then K:=K*kernel(^(mat:[w])) fi
+           od
+        fi
+     od
+  od; (^K,irr)
+  fi
+
+{ same result, as a list of sums of irreducibles }
+set stable_sums_new_irr ([Param] irr) = [ParamPol]:
+  let (M,)=stable_sums_new(irr) in
+  for row in rows(M)
+  do irr[0].real_form.null_module + for c@i in row do (c,irr[i]) od
+  od
+
+set print_stable_sums_new ([Param] irr) = void:
+  let sums=stable_sums_new_irr(irr) in
+  prints("number of irreducibles: ", #irr);
+  prints("dimension of space of stable sums: ", #sums);
+  for P@i in sums do prints("Stable sum #",i,": ",P) od

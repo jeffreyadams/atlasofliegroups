@@ -708,6 +708,7 @@ length: (KGBElt->int): length of the element within its KGB set
 status: (int,KGBElt->int): status of root (by index) on KGB element, scale 0..4
   Encoding 0: Complex descent, 1: imaginary compact, 2: real,
   3: imaginary non-compact, 4: Complex ascent
+  The root number can range over the whole root system, positive and negative
 cross: (int,KGBElt->KGBElt): cross action for (posrootnr,KGB element)
   Returns result of cross action by root reflection of the given KGB element
 Cayley: (int,KGBElt->KGBElt): Cayley transform for (posrootnr,KGB element)
@@ -760,9 +761,9 @@ index (Block,KGBElt,KGBElt->int): index in block, from KGB, dual KGB components
   needed, block(real_form(x),dual_real_form(real_form(y))) computes the block
 dual: (Block->Block): dual block, with real form and dual real form swapped
 status: (int,Block,int->int): status at a block element of a simple reflection
-  For s the index of a reflection, and i the index of an element of block b,
-  status(s,b,i) gives according to the codes 0:C-, 1:ic, 2:r1, 3:r2,  4:C+,
-  5: rn, 6:i1, 7:i2. Note that the descents s have status(b,i,s)<4
+  For s the index of a simple reflection, and i the index of an element of
+  block b, status(s,b,i) gives according to the codes 0:C-, 1:ic, 2:r1, 3:r2,
+  4:C+, 5: rn, 6:i1, 7:i2. Note that the descents s have status(b,i,s)<4
 
 operators =, != : (Split->bool): test split integer against Split:(0,0)
 operators =, != : (Split,Split->bool): equality/inequality of split integers
@@ -948,7 +949,20 @@ twist: (Param->Param): twist the parameter by the distinguished involution
 twist: (Param,mat->Param): twist the parameter by the given external involution
 orientation_nr: (Param->int): the orientation number
 reducibility_points: (Param->[rat]): the 0<t<=1 with I(x,lambda,t\nu) reducible
+  The values listed, in strictly increasing order, are those for which there is
+  a real or complex coroot having nonzero integer evaluation on the
+  infinitesimal character of the deformed parameter, and that defines a (real
+  parity or complex) descent at that parameter; this is a necessary (but not
+  sufficient) condition for that coroot to cause reducibility at the
+  deformation. Imaginary roots, which do not change status during the
+  deformation, are entirely ignored. The parameter is not required to have
+  dominant infinitesimal character, either initially or after deformation (but
+  in the actual deformation computation, parameters will be converted to final
+  before computing deformation terms).
 operator * : (Param,rat->Param): scale component nu by given rational factor
+  Multiplying a parameter by a factor t scales the $\nu$ component of the
+  parameter by t, while leaving the x and $\lambda$ components unchanged; the
+  effect on the infinitesimal character is subtracting $(1-t)\nu$ from it.
 
 print_block: (Param->): print block for the given parameter
   The block is specially generated, with no attempts to use any tabled block,
@@ -982,6 +996,9 @@ partial_block: (Param->[Param]): return partial block as list of parameters
   length. Non-final parameters are omitted. If the original parameter is final,
   then it will be the last element of the list returned.
 length: (Param->int): the length of a parameter within its block
+  Like the block constructing functions, length here is relative to the
+  integrality root datum. The parameter must be standard, and as this function
+  is invariant under the integral Weyl group, made integrally dominant first.
 block_Hasse: (Param->[Param],mat): block and Hasse diagram of its Bruhat order
   Calling block_Hasse(p) ensures the full block containing the parameter p is
   generated, and returns a list of corresponding parameters, and a matrix
@@ -1034,9 +1051,11 @@ default_extend: (Param,mat->ratvec,vec,vec,vec): default extension choice data
   to extend p to a parameter for the group extension by the involution delta, in
   the form of a 5-tuple (lambda,tau,l,t) (two weights and then two coweights).
 shift_flip: (Param,mat,ratvec->bool): whether shifting flips default extension
-  Called for (p,delta,gamma) this tests whether the default extension at p,
-  after shifting the infinitesimal character to gamma is flipped with respect
-  to the default extension of the ordinary parameter that it extends
+  Called for (p,delta,gamma), this tests whether the default extension for delta
+  at p is flipped, after shifting the infinitesimal character to gamma, with
+  respect to the default extension of its underlying ordinary parameter. Both
+  p and gamma should be delta-fixed, and the shift amount should lie in the
+  -1 eigenspace of the involution theta=involution(x(p)) associated to p.
 extended_block: (Param,mat->[Param],mat,mat,mat): extended block with graph data
   The arguments are a parameter p and an external distinguished involution delta
   (which should commute with the inner class distinguished involution). The
@@ -1077,9 +1096,9 @@ operator * : (ParamPol,rat->ParamPol): scale nu in each term, and renormalize
   parameters are when incorporated into a ParamPol; this is the renormalization
 
 deform: (Param->ParamPol): compute deformation terms when nu decreases
-  The non-integral block for the parameter and its KL polynomials are
-  computed, from which the deformation terms involving other members of the
-  block are computed. They are returned as a formal sum of parameters with
+  The block for the parameter (for its integrality root system) and its KL
+  polynomials are computed, and from them the deformation terms involving other
+  members of the block. They are returned as a formal sum of parameters with
   split integer coefficients, which are in fact integer multiples of (1-s).
 twisted_deform: (Param->ParamPol): inner class twisted deformation terms
   This is like deform, but uses the twisted KL polynomials (for the inner class
@@ -1297,18 +1316,21 @@ W_cells: (Block->[[int],[[int],[int,int]]])): data describing W-cells for block
   considered as a W-graph in its own right, without reference to the original).
 
 cofolded: (InnerClass->RootDatum): Reduced root datum for delta-fixed weights
-  This is a root datum whose dimple coroots are a subset of those of the root
-  datum rd of the inner class, and whose simple roots are among the positive
-  roots of rd that are delta-fixed (for the distinguished involution delta of
-  the inner class). The root datum is somewhat skewed in the sense that among
-  each delta-orbit of 2 simple coroots whose sum is not a coroot, one is
-  arbitrarily chosen to be retained; it would be more natural to retain the
-  average of these two instead. However that might introduce non-integer
-  coordinates, and the root datum constructed here does not, and is a perfectly
-  valid root datum. It is intended to be used only with delta-fixed (rational)
-  weights, and notably to decompose that space into alcoves; this is independent
-  of the choice of simple coroots, and the alcoves are the same as those into
-  which the subspace is cut by the full set of affine coroot hyperplanes for rd.
+  This is a root datum whose simple coroots are a subset of the poscoroots of
+  the root datum rd of the inner class (one for each delta-orbit of simple
+  reflections), and whose simple roots are the sums of the corresponding
+  delta-orbits of simple roots of rd (for the distinguished involution delta of
+  the inner class). This root datum is somewhat skewed in the sense that among
+  each delta-orbit of 2 simple coroots whose sum is not a coroot, one of them is
+  arbitrarily chosen to be retained (but when the sum of an orbit of 2 simple
+  coroots is a coroot, that sum is retained for the orbit). Instead of making an
+  arbitrary choice, it would have been more natural to retain the average of the
+  two instead, but that might introduce non-integer coordinates which is not
+  possible in a root datum; with the choice made, a valid root datum is
+  obtained. It is intended to be used only with delta-fixed (rational) weights,
+  and notably to decompose that space into alcoves; this is independent of the
+  choice of simple coroots, and the alcoves are the same as those into which the
+  subspace is cut by the full set of affine coroot hyperplanes for rd.
 
 walls: (RootDatum,ratvec->[int],int): Set of coroots defining walls of alcove
   The alcove is the one containing the given rational weight gamma, possibly on
