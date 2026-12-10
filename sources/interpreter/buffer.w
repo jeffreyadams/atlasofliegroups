@@ -194,7 +194,7 @@ identifiers.
 @h<vector>
 @< Class declarations @>=
 
-using id_type = unsigned short; // type of value representing identifiers
+using id_type = unsigned int; // type of value representing identifiers (was unsigned short: overflowed at 36865 names)
 
 class Hash_table
 {
@@ -237,9 +237,9 @@ temporary may be need to be created when it is passed as (constant) reference
 to |id_type| argument, so the value supplied at definition does not suffice.
 It is amazing how \Cpp\ makes it a pain to define a simple compile time
 constant. Note that the common |enum| trick won't work here, since
-|Hash_table::id_type| is a |short| type, so we definitely don't want |empty|
+|Hash_table::id_type| is an unsigned type, so we definitely don't want |empty|
 to have type |int| in comparisons. The |static_cast| is necessary to ensure we
-use the |unsigned short| overload of the bitwise-complement operator |~|,
+use the |id_type| overload of the bitwise-complement operator |~|,
 because there is no such thing as a short integer denotation; thus we avoid a
 warning message about truncating a large unsigned constant to a shorter value,
 even though that is well-defined behaviour. (The perplexed reader might be
