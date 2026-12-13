@@ -12,6 +12,7 @@
 #define REPR_H
 
 #include <iostream>
+#include <unordered_map>
 
 #include "Atlas.h"
 
@@ -606,6 +607,19 @@ class Rep_table : public Rep_context
 
   using located_block = std::pair<blocks::common_block,locator>;
   sl_list<located_block> block_list;
+
+  // results of |deformation_terms|, keyed by the parameter |block.sr(y,bm,gamma)|
+  // it deforms (the result depends on nothing else). The scalar deformation to a
+  // height bound prunes these terms by height afterwards, so it redoes the same
+  // walls at every new bound: E8_s x=304575 to height 194 after 193 spent 341 of
+  // 347 s recomputing walls done at 193 (3.7 s on new ones). Entries are stored
+  // only once computed, so an interrupted (timed) call leaves none behind.
+  struct SR_hasher
+  { size_t operator()(const StandardRepr& z) const
+    { return z.hashCode(size_t(1)<<(8*sizeof(size_t)-2)); } // power of 2
+  };
+  std::unordered_map<StandardRepr,sl_list<std::pair<StandardRepr,int> >,SR_hasher>
+    deformation_terms_cache;
 
   using bl_it = sl_list<located_block>::iterator;
   std::vector<std::pair<bl_it, BlockElt> > place; // parallel to |reduced_pool|

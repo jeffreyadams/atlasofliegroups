@@ -2054,6 +2054,12 @@ sl_list<std::pair<StandardRepr,int> > Rep_table::deformation_terms
   if (block.length(y)==0)
     return result; // easy case, null result
 
+  StandardRepr key = block.sr(y,bm,gamma);
+  { const auto found = deformation_terms_cache.find(key);
+    if (found!=deformation_terms_cache.end())
+      return found->second; // a copy
+  }
+
   std::vector<BlockElt_pol> contrib = // precompute to-final mapping up to |y|
     contributions(block,block.singular(bm,gamma),y);
   sl_list<BlockElt> finals;
@@ -2135,6 +2141,7 @@ sl_list<std::pair<StandardRepr,int> > Rep_table::deformation_terms
     assert(it==finals.end());
   }
 
+  deformation_terms_cache.emplace(std::move(key),result); // stores a copy
   return result;
 } // |deformation_terms|, common block version
 
