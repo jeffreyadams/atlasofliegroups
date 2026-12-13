@@ -133,8 +133,10 @@ set c_form_irreducible_to_ht_verbose (Param p,int HT) = KTypePol:
 
 {frontier_to_ht_flag: c_form_irreducible_to_ht (equal rank) deforms the whole oriented KL sum to
  height HT in one built-in, phase2_scalar_deform_to_ht (Jeff's frontier, pruned at HT), instead
- of deforming its terms one at a time with stored per-term deformations.  It stores nothing,
- so a later call (for instance at a larger HT) starts again from scratch.  Only for p with
+ of deforming its terms one at a time with stored per-term deformations.  The library keeps
+ the deformation terms of every wall it visits (b12091f4), so a later call at a larger HT, or
+ after an interruption, pays only for new walls (E8_s 304575: to height 194 after 193, 14 s
+ instead of 1047 s on Utah); see nP_rule_flag in FPP_faces_herm.at.  Only for p with
  frontier_ok(p) (equal rank, rank <= 16).  frontier_to_ht_count counts its calls.}
 set frontier_to_ht_flag = true
 set frontier_to_ht_count = 0
