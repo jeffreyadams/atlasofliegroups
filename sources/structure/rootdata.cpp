@@ -54,11 +54,6 @@
 #include "weyl.h" // for classes |Twist|, |WeylWord|, |WeylElt|
 #include "prerootdata.h"
 
-// extra defs for windows compilation -spc
-#ifdef WIN32
-#include <iterator>
-#endif
-
 /*****************************************************************************
 
   This module contains the implementation of the RootDatum class. What we call a
@@ -474,8 +469,8 @@ RootNbrSet RootSystem::simple_root_set() const
 RootNbrSet RootSystem::fundamental_alcove_walls() const
 {
   BitMap lowest_roots = posroot_set();
-  lowest_roots.take_complement();
-  for (weyl::Generator i = 0; i<rank(); ++i)
+  lowest_roots.take_complement(); // start with set of all negative roots
+  for (weyl::Generator i = 0; i<rank(); ++i) // filter out the non-lowest ones
     lowest_roots &= min_coroots_for(posRootNbr(i));
   return lowest_roots | simple_root_set();
 }
@@ -744,7 +739,7 @@ RootNbr RootSystem::lookup_root(const Byte_vector& v) const
   const bool neg = *it<0;
   auto pr = lookup_posroot(neg ? -v : v);
   return pr==numPosRoots() ? numRoots()
-    : neg ? posRootNbr(pr) : negRootNbr(pr);
+    : neg ? negRootNbr(pr) : posRootNbr(pr);
 }
 
 RootNbr RootSystem::lookup_coroot(const Byte_vector& v) const
@@ -759,7 +754,7 @@ RootNbr RootSystem::lookup_coroot(const Byte_vector& v) const
   const bool neg = *it<0;
   auto pr = lookup_poscoroot(neg ? -v : v);
   return pr==numPosRoots() ? numRoots()
-    : neg ? posRootNbr(pr) : negRootNbr(pr);
+    : neg ? negRootNbr(pr) : posRootNbr(pr);
 }
 
 RootNbr RootSystem::root_add(RootNbr alpha, RootNbr beta) const
@@ -783,6 +778,7 @@ RootNbr RootSystem::coroot_add(RootNbr alpha, RootNbr beta) const
 */
 RootNbrSet RootSystem::long_orthogonalize(const RootNbrSet& rset) const
 {
+  assert(rset.capacity()==numRoots()); // use full root system
   RootNbrSet result = rset;
   for (RootNbrSet::iterator it=result.begin(); it(); ++it)
     for (RootNbrSet::iterator jt=result.begin(); jt!=it; ++jt)
@@ -1532,7 +1528,7 @@ sl_list<RootNbrSet> components(const RootSystem& rs,const RootNbrSet& roots)
 	++it; // skip only over disconnected sets
     }
 
-    auto& new_comp = result.emplace_back(roots.capacity());
+    auto& new_comp = *result.emplace_back(roots.capacity());
     new_comp.insert(alpha);
     for (auto comp : adhere) // unite with components that adhere to |alpha|
       new_comp |= comp;

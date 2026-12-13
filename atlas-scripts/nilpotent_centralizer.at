@@ -98,10 +98,10 @@ do
  then
  w=2*v/(v*pullback_alpha) {element of X_*(H) which lives in X_*(T)} then
  corestrict_w=solve(T,w).requisition {coordinates of w in the given basis of X_*(T)} in
- coroots_G#:=w.numer; {should be w, not v!}
+ coroots_G#:=w.numer;
  coroots_C#:=ratvec_as_vec(corestrict_w)
 od;
-(rd.rank # roots_G,coroots_G,{rd.rank}#T # roots_C,coroots_C)
+(rd.rank # roots_G,coroots_G,#T # roots_C,coroots_C)
 
 {compute centralizer coroots from scratch}
 set centralizer_roots_and_coroots(ComplexNilpotent O)=(mat,mat,mat,mat):

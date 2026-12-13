@@ -163,8 +163,8 @@ CXX = g++ -std=c++14
 
 .PHONY: all install version distribution
 
-# The default target is 'all', which builds the executable 'Fokko', and 'atlas'
-all: Fokko atlas
+# The default target is 'atlas', no longer builds the executable 'Fokko'
+all: atlas
 
 # the following dependency forces emptymode.cpp to be recompiled whenever any
 # of the object files changes; this guarantees that the date in the version

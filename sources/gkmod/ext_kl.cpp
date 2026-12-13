@@ -19,7 +19,7 @@ namespace ext_kl {
 
 descent_table::descent_table(const ext_block::ext_block& eb)
   : info()
-  , prim_index(1<<eb.rank(),std::vector<unsigned int>(eb.size(),0))
+  , prim_index(1ul<<eb.rank(),std::vector<unsigned int>(eb.size(),0))
   , prim_flip(eb.size(),BitMap(prim_index.size()))
   , block(eb)
 {
@@ -441,6 +441,7 @@ void KL_table::fill_columns(BlockElt limit)
       catch(...)
       {
 	column[y].clear(); // ensure partially filled columns are removed
+	throw;
       }
     }
 
@@ -831,23 +832,12 @@ void KL_table::do_new_recursion(BlockElt y,PolHash& hash)
 } // |KL_table::do_new_recursion|
 
 #ifndef NDEBUG
-RankFlags permute(RankFlags in, const Permutation& pi)
-{
-  RankFlags result;
-  for (weyl::Generator s : in)
-    result.set(pi[s]);
-  return result;
-}
-
 void check_descents(const descent_table& sub,
-		    const BlockEltList& embed, const Permutation& simple_pi,
+		    const BlockEltList& embed,
 		    const descent_table& main)
 {
   for (BlockElt y=0; y<sub.block.size(); ++y)
-  {
-    const auto desc = sub.descent_set(y);
-    assert(permute(desc,simple_pi)==main.descent_set(embed[y]));
-  }
+    assert(sub.descent_set(y)==main.descent_set(embed[y]));
 }
 #endif
 

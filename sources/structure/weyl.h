@@ -80,6 +80,7 @@ class WeylWord : public std::vector<Generator>
   using Base = std::vector<Generator>;
  public:
   WeylWord () : Base () { Base::reserve(32); }
+  explicit WeylWord (unsigned int l) : Base(l) {} // dimensioned only
   WeylWord (Base&& v) : Base(std::move(v)) {}
   WeylWord (const Base& v) : Base(v) {}
   WeylWord (std::initializer_list<Generator> l) : Base(l.begin(), l.end()) {}

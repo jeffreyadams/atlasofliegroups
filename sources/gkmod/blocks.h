@@ -200,7 +200,7 @@ public:
   // manipulators
   BruhatOrder& bruhatOrder() { fill_Bruhat(); return *d_bruhat; }
   BruhatOrder&& Bruhat_order() && { fill_Bruhat(); return std::move(*d_bruhat); }
-  kl::KL_table& KL_tab // create, fiil, and return KL table
+  kl::KL_table& KL_tab // create, fill, and return KL table
     (KL_hash_Table* pol_hash, // extend hash table of KL polynomials if provided
      BlockElt limit=0, bool verbose=false) // default to silently fill entirely
   { fill_KL_tab(limit,pol_hash,verbose); return *KL_P_ptr; }
@@ -374,7 +374,7 @@ class common_block : public Block_base
   common_block // full block
     (const common_context& ctxt, const StandardReprMod& srm);
   common_block // partial block
-    (const common_context& ctxt, sl_list<StandardReprMod>& elements);
+    (const common_context& ctxt, std::vector<StandardReprMod> elements);
   ~common_block(); // cleans up |extended|, so inline definition is not possible
 
   common_block(const common_block&) = delete; // no copying
@@ -391,7 +391,7 @@ class common_block : public Block_base
 
   // flag among |simply_integrals| those that are actually singular for |gamma|
   RankFlags singular (const RatWeight& gamma) const;
-  RankFlags singular // flag among |simply_ints(bm)| ones that are singular for |gamma|
+  RankFlags singular // the same, but among |simply_ints(bm)|
     (const repr::block_modifier& bm, const RatWeight& gamma) const;
 
   // with |gamma| unknown, only the difference |gamma-lambda| is meaningful
@@ -435,7 +435,7 @@ class common_block : public Block_base
   kl::Poly_hash_export KL_hash(KL_hash_Table* KL_pol_hash);
   void swallow // integrate an older partial block, with mapping of elements
     (common_block&& sub,
-     const repr::block_modifier& bm, const BlockEltList& embed,
+     const RatWeight& shift, const BlockEltList& embed,
      KL_hash_Table* KL_pol_hash, ext_KL_hash_Table* ext_KL_pol_hash);
 
   // get/build extended block for |delta|; if built, store it

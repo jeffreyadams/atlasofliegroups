@@ -226,15 +226,18 @@ set / (inf_list f,inf_list g) = inf_list:
    fi
 
 set ^ (inf_list F,int n) = inf_list:
-   let rec_fun p (int k) = inf_list:
-      if k=1 then F
-      else let (q,r)=k\%2 then h=p(q) then h2=h*h in if r=0 then h2 else h2*F fi
-      fi
+   let rec_fun pow (int k) = inf_list:
+      case k-1
+      in F, F*F
+      else let (q,r)=k\%2
+        then halfway=pow(q)
+	in if r=0 then halfway*halfway else halfway*halfway*F fi
+      esac
 in case n
    then assert(@:F.constant_term=1,"Negative power requires unit constant term")
-   ; inverse(p(-n))
+   ; inverse(pow(-n))
    in series_1
-   else p(n)
+   else pow(n)
    esac
 
 {

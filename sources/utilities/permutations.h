@@ -39,6 +39,9 @@ struct Permutation
     Permutation(const Permutation& pi, int unused); // inverse
     template<typename I> Permutation(I b,I e) : Base(b,e) {} // range copy
 
+    Permutation& operator*= (const Permutation& right_factor);
+    Permutation& left_mult  (const Permutation& left_factor);
+
     // right-compose with |*this|: |result[i]=v[(*this)[i]]| for all |i|
     template<typename T,typename A> // here |T| is any assignable type
     std::vector<T,A> pull_back(const std::vector<T,A>& v) const;
@@ -84,15 +87,28 @@ struct Permutation
 
   void compose(Permutation&, const Permutation&, unsigned long n = 0);
 
+  // for each |i|, find position in range of element at rank |i| for |less|
+  // equal elements are ranked by their order in the range
+  template<typename InputIt, typename Compare,
+	   typename = typename std::enable_if<
+  std::is_base_of<std::input_iterator_tag,
+		  typename std::iterator_traits<InputIt>::iterator_category
+  >::value>::type>
+    Permutation ranking(InputIt first, InputIt last, Compare less);
+
+  // standardization is the inverse of |ranking|
   template<typename InputIt, typename Compare,
 	   typename = typename std::enable_if<
   std::is_base_of<std::input_iterator_tag,
 		  typename std::iterator_traits<InputIt>::iterator_category
   >::value>::type>
     Permutation standardization(InputIt first, InputIt last, Compare less);
+
+  // a potentially faster method for vectors with entries limited to [0,bound[
+  // the vector |*stops|, if provided, records counts of "entries less than"
   template<typename U,typename A> // here |U| is an unsigned integral type
   Permutation standardization(const std::vector<U,A>& a, size_t bound,
-				std::vector<unsigned int>* stops = NULL);
+			      std::vector<unsigned int>* stops = NULL);
 
   // a right action (like |pull_back|) on columns or rows of a matrix
   // produce matrix with columns $(M.column(pi[j]))_{j\in[0..pi.size()[}$

@@ -27,7 +27,6 @@
 #include "matreduc.h" // |diagonalise| used in |square_class_choice|
 
 #include <set>
-#include <map>
 #include <unordered_map>
 
 #include "lattice.h"
@@ -107,9 +106,9 @@ inline WeightInvolution compute_matrix
 }
 
 /*
-  Lookup of blocks (|Rep_table::lookup|) calls |int_item| and constructs a
-  |repr::codec| for every parameter, while their results depend only on
-  |gamma|, respectively on an integral system and an involution; computing
+  Lookup of blocks (|Rep_table::lookup|) determines, for every parameter, a
+  |repr::locator| and one or two |repr::codec| values, while these depend only
+  on |gamma|, respectively on an integral system and an involution; computing
   them each time took most of the lookup time. So we memoise them here. Tables
   are emptied when they reach their maximal size, to bound memory use.
 */
@@ -125,11 +124,10 @@ struct InnerClass::lookup_cache
   };
   static constexpr size_t max_locators = 1u<<18, max_codecs = 1u<<16;
 
-  std::unordered_map<RatWeight,repr::locator,gamma_hash> locators;
+  std::unordered_map
+    <RatWeight,std::pair<TwoRankFlags,repr::locator>,gamma_hash> locators;
   std::unordered_map<unsigned long long,repr::codec> int_codecs;
-    // indexed by |int_sys_nr| (high 32 bits) and |inv| (low 32 bits)
-  std::map<std::pair<InvolutionNbr,RootNbrList>,repr::codec> codecs;
-    // indexed by |inv| and integrally simple roots
+    // indexed by |int_nr| (high 32 bits) and |inv| (low 32 bits)
 };
 
 InnerClass::C_info::C_info
@@ -174,14 +172,15 @@ InnerClass::InnerClass
   , Cartan_poset() // poset is extended and populated below
   , d_mostSplit(numRealForms(),0) // values 0 may be increased below
 
-  // DON'T use |tmp_d| as involution below: would store a dangling reference!
+  // DON'T use |tmp_d| as involution below because ultimately |InvolutionTable|
+  // held inside |C_orb| will copy and store the reference passed here
   , C_orb(d_rootDatum,distinguished(),d_Tits_group) // set up bare table
 
   , integral_pool()
   , int_hash(integral_pool)
   , int_table()
 {
-  construct(); // set up |Cartan| data, but only resizes |C_orb|
+  construct(); // sets up |Cartan| data, but only resizes |C_orb|
 }
 
 /*
@@ -1141,57 +1140,91 @@ InnerClass::block_size(RealFormNbr rf, RealFormNbr drf,
   return result;
 }
 
+unsigned int InnerClass::record_integrality(TwoRankFlags integrality)
+{ const auto& rd = root_datum();
+  const RootNbrSet FA_walls = rd.fundamental_alcove_walls();
+  RootNbrSet int_walls(rd.numRoots());
+  for (unsigned int i : integrality)
+    int_walls.insert(FA_walls.n_th(i));
+  // now convert from basis (not positive) to full integral posroot set
+  RootNbrSet integral_poscoroots(rd.numPosRoots());
+  // now convert to positive simple basis for integral co(whence |true|)roots
+  for (auto alpha :
+	 rootdata::additive_closure<true>(rd,int_walls) & rd.posroot_set())
+    integral_poscoroots.insert(rd.posroot_index(alpha));
+  subsystem::integral_datum_entry e(integral_poscoroots);
+  const auto int_nr = int_hash.match(e);
+  if (int_nr==int_table.size()) // then contruct and store |integral_datum_item|
+    int_table.emplace_back(*this,e.int_poscoroots);
+
+  return int_nr;
+} // |InnerClass::record_integrality|
+
+repr::locator InnerClass::FA_locator(unsigned int int_nr)
+{
+  repr::locator loc;
+  loc.int_syst_nr = int_nr;
+  const SubSystem& int_sys = int_table[int_nr].int_system();
+  loc.simp_int.assign // convert |int_sys.simple_roots()| to a list
+    (int_sys.simple_roots().begin(),int_sys.simple_roots().end());
+  loc.simple_pi = Permutation(int_sys.rank(),1);
+  return loc;
+}
+
+repr::codec InnerClass::build_codec(unsigned int int_nr,InvolutionNbr inv) const
+{ const subsystem::integral_datum_item& ide = int_table[int_nr];
+/* If |coroots_matrix| were not provided in |ide|, here is how it was obtained:
+  int_Matrix simple_coroots(ide.int_sys.rank(),rank());
+  for (unsigned i=0; i<simple_coroots.n_rows(); ++i)
+    simple_coroots.set_row(i,ide.int_sys.simple_coroot(i));
+*/
+  return repr::codec(*this,inv,ide.coroots_matrix());
+}
+
+
 subsystem::integral_datum_item& InnerClass::int_item
   (RatWeight gamma, repr::locator& loc)
 {
   const auto& rd = root_datum();
-
-  gamma.normalize();
-  if (lookup_memo==nullptr)
-    lookup_memo.reset(new lookup_cache);
-  auto& memo = lookup_memo->locators;
-  { const auto it = memo.find(gamma);
-    if (it!=memo.end())
-    { loc = it->second; // |loc| depends on |gamma| only
-      return int_table[loc.int_syst_nr];
-    }
-  }
-  const RatWeight key = gamma; // since |gamma| will be modified
   const auto& W = Weyl_group();
 
   // start by moving |gamma| closer to origin: into |W| orbit of fundam. alcove
   gamma -= weyl::root_vertex_of_alcove(rd,gamma);
 
-  const auto ww = rd.factor_dominant(gamma.numerator());
+  const WeylWord ww = // to go from |gamma| made dominant to original |gamma|
+    rd.factor_dominant(gamma.numerator()); // this makes |gamma| dominant
 
   // now |gamma| is in the fundamental alcove for |rd|
   // first find the set of integral coroots (for |rd|) of our FA |gamma|
-  RootNbrSet on_wall_subset (rd.numRoots()); // we shall just test each FA wall
+  RootNbrSet on_wall_subset (rd.numRoots()); // encodes a facet of fund. alcove
   for (RootNbr alpha : rd.fundamental_alcove_walls())
   { auto ev = rd.coroot(alpha).dot(gamma.numerator());
-    on_wall_subset.set_to
+    on_wall_subset.set_to // whether |gamma| lies on alcove wall for |alpha|
       (alpha, ev == (rd.is_negroot(alpha) ? -gamma.denominator() : 0));
   }
 
   // now filter out simple reflections in |ww| that are integral when acting
+  // this moves |gamma| away from its place in the FA, but that is not needed
   assert(loc.w==WeylElt()); // start out with identity
   for (auto it=ww.crbegin(); it!=ww.crend(); ++it) // traverse L<-R, as applied
-    { weyl::Generator s=*it;
-      if (gamma.dot_Q(rd.simpleCoroot(s)).denominator()!=1) // skip integrals
-      {
-	W.left_multiply(loc.w,s); // incorporate into |loc.w|
-	rd.simple_reflect(s,gamma.numerator()); // integrality may change
-      }
+  { weyl::Generator s=*it;
+    if (gamma.dot_Q(rd.simpleCoroot(s)).denominator()!=1) // skip integrals
+    {
+      W.left_multiply(loc.w,s); // incorporate into |loc.w|
+      rd.simple_reflect(s,gamma.numerator()); // integrality may change
     }
+  } // now |loc.w| is minimal mapping FA facet to integrality of initial |gamma|
 
   RootNbrSet fundamental_integral_poscoroots(rd.numPosRoots());
   for (auto alpha : additive_closure(rd,on_wall_subset) & rd.posroot_set())
     fundamental_integral_poscoroots.insert(rd.posroot_index(alpha));
   subsystem::integral_datum_entry e(fundamental_integral_poscoroots);
+
   assert(integral_pool.size()==int_table.size());
   loc.int_syst_nr= int_hash.match(e);
   if (loc.int_syst_nr==int_table.size())
-    int_table.emplace_back(*this,e.posroots);
+    // then generate |SubSystem| for int.sys., and store in |InnerClass| table
+    int_table.emplace_back(*this,e.int_poscoroots);
 
   subsystem::integral_datum_item& result = int_table[loc.int_syst_nr];
 
@@ -1200,14 +1233,14 @@ subsystem::integral_datum_item& InnerClass::int_item
   loc.simple_pi = Permutation();
   loc.simple_pi.reserve(int_sys.rank());
   sl_list<RootNbr> images;
-  RootNbrSet im_set(rd.numRoots());
+  RootNbrSet im_set(rd.numRoots()); // image roots as set; this avoids sorting
+
   { auto ww = Weyl_group().word(loc.w);
     for (RootNbr alpha : int_sys.simple_roots())
       { auto beta = rd.permuted_root(ww,alpha);
 	assert(rd.is_posroot(beta)); // |loc.w| perserves integral positivity
-	im_set.insert(images.push_back(beta));
+	im_set.insert(*images.push_back(beta));
       }
-    assert(im_set.size()==int_sys.rank());
   }
   assert(im_set.size()==int_sys.rank());
 
@@ -1217,49 +1250,57 @@ subsystem::integral_datum_item& InnerClass::int_item
   for (RootNbr alpha : images)
     loc.simple_pi.push_back(im_set.position(alpha));
 
-  if (memo.size()>=lookup_cache::max_locators)
-    memo.clear();
-  memo.emplace(key,loc);
   return result;
-} // |InnerClass::int_item|
+} // |InnerClass::int_item(gamma,loc)|
+
+repr::codec InnerClass::integrality_codec
+  (const RatWeight& gamma, InvolutionNbr inv) const
+{ const auto& rd = root_datum();
+  sl_list<RootNbr> int_simples = integrality_simples(rd,gamma);
+  int_Matrix coroot_mat(int_simples.size(),rank());
+  unsigned int i=0;
+  for (RootNbr alpha : int_simples)
+    coroot_mat.set_row(i++,rd.coroot(alpha));
+  return repr::codec(*this,inv,coroot_mat);
+}
 
 const repr::codec& InnerClass::int_codec
-  (unsigned int int_sys_nr, InvolutionNbr inv) const
+  (unsigned int int_nr, InvolutionNbr inv) const
 {
   if (lookup_memo==nullptr)
     lookup_memo.reset(new lookup_cache);
   auto& memo = lookup_memo->int_codecs;
-  const auto key = static_cast<unsigned long long>(int_sys_nr)<<32 | inv;
+  const auto key = static_cast<unsigned long long>(int_nr)<<32 | inv;
   auto it = memo.find(key);
   if (it==memo.end())
   {
     if (memo.size()>=lookup_cache::max_codecs)
       memo.clear();
-    it = memo.emplace(key,int_table[int_sys_nr].data(inv)).first;
+    it = memo.emplace(key,build_codec(int_nr,inv)).first;
   }
   return it->second;
 }
 
-const repr::codec& InnerClass::integrality_codec
-  (const RatWeight& gamma, InvolutionNbr inv) const
-{ const auto& rd = root_datum();
-  sl_list<RootNbr> int_simples = integrality_simples(rd,gamma);
+const std::pair<TwoRankFlags,repr::locator>* InnerClass::stored_locator
+  (const RatWeight& gamma) const
+{
+  if (lookup_memo==nullptr)
+    return nullptr;
+  const auto& memo = lookup_memo->locators;
+  const auto it = memo.find(gamma);
+  return it==memo.end() ? nullptr : &it->second;
+}
+
+void InnerClass::store_locator
+  (const RatWeight& gamma, TwoRankFlags integrality, const repr::locator& loc)
+  const
+{
   if (lookup_memo==nullptr)
     lookup_memo.reset(new lookup_cache);
-  auto& memo = lookup_memo->codecs;
-  auto key = std::make_pair(inv,int_simples.to_vector());
-  auto it = memo.find(key);
-  if (it==memo.end())
-  {
-    int_Matrix coroot_mat(int_simples.size(),rank());
-    unsigned int i=0;
-    for (RootNbr alpha : int_simples)
-      coroot_mat.set_row(i++,rd.coroot(alpha));
-    if (memo.size()>=lookup_cache::max_codecs)
-      memo.clear();
-    it = memo.emplace(std::move(key),repr::codec(*this,inv,coroot_mat)).first;
-  }
-  return it->second;
+  auto& memo = lookup_memo->locators;
+  if (memo.size()>=lookup_cache::max_locators)
+    memo.clear();
+  memo.emplace(gamma,std::make_pair(integrality,loc));
 }
 
 #if 0 // see if the folloing are still used; they shouldn't

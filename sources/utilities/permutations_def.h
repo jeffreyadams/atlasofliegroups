@@ -83,13 +83,14 @@ template<typename T,typename A>
 }
 
 /*
-  Standardization is a method of associating to a sequence of numbers |a| a
-  permutation |pi|, such that |a[i]<a[j]| implies |pi[i]<pi[j], and
-  |a[i]==a[j]| implies that |pi[i]<pi[j] is equivalent to |i<j|. Equivalently,
-  setting |a=standardization(a).permute(a)| amounts to stable sorting of |a|.
+  Ranking determines for each rank |i| the position of element ranked |i| among
+  elements of the range. Thus |ranking(a.begin(),a.end(),less).pull_back(a)| is
+  a stable-sorted reordering of a vector |a|. In fact we find the ranking by
+  stable-sorting the elements onto which their original position is tacked, and
+  then retaining only the |Permutation| whose entries are those positions.
 */
 template<typename InputIt, typename Compare, typename>
-  Permutation standardization(InputIt first, InputIt last, Compare less)
+  Permutation ranking(InputIt first, InputIt last, Compare less)
 {
   using T = typename std::iterator_traits<InputIt>::value_type;
   using val_pos = std::pair<T,unsigned long>;
@@ -105,10 +106,19 @@ template<typename InputIt, typename Compare, typename>
 
   Permutation result(aux.size());
   for (unsigned long k=0; k<aux.size(); ++k)
-    result[aux[k].second]=k;
+    result[k]=aux[k].second;
   return result;
 }
 
+/*
+  Standardization is a method of associating to a sequence of numbers |a| a
+  permutation |pi|, such that |a[i]<a[j]| implies |pi[i]<pi[j], and
+  |a[i]==a[j]| implies that |pi[i]<pi[j] is equivalent to |i<j|. Equivalently,
+  setting |a=standardization(a).permute(a)| amounts to stable sorting of |a|.
+*/
+template<typename InputIt, typename Compare, typename>
+  Permutation standardization(InputIt first, InputIt last, Compare less)
+{ return Permutation(ranking(first,last,less),-1); }
 
 } // |namespace permutations|
 

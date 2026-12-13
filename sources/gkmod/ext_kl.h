@@ -97,7 +97,7 @@ class descent_table
 }; // |descent_table|
 
 void check_descents(const descent_table& sub,
-		    const BlockEltList& embed, const Permutation& simple_pi,
+		    const BlockEltList& embed,
 		    const descent_table& main);
 
 struct Poly_hash_export // auxiliary to export possibly temporary hash table

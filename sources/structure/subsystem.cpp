@@ -185,10 +185,6 @@ integral_datum_item::integral_datum_item
     simple_coroots.set_row(i,int_sys.simple_coroot(i));
 }
 
-
-SubSystem integral_datum_item::int_system(const WeylElt& w) const
-{ return SubSystem { int_sys.parent_datum(), image_simples(w) }; }
-
 sl_list<RootNbr> integral_datum_item::image_simples(const WeylElt& w) const
 {
   WeylWord ww = ic.Weyl_group().word(w);
@@ -204,24 +200,6 @@ sl_list<RootNbr> integral_datum_item::image_simples(const WeylElt& w) const
   result.sort(); // force |integrality_datum| numbering
   return result;
 }
-
-int_Matrix integral_datum_item::coroots_matrix(const WeylElt& w) const
-{
-  auto integral_simples = image_simples(w);
-
-  const auto& rd = ic.root_datum(); // the inner class root datum
-  int_Matrix result(integral_simples.size(), rd.rank());
-  unsigned i=0;
-  for (const auto& alpha : integral_simples)
-    result.set_row(i++,rd.coroot(alpha));
-  return result;
-}
-
-repr::codec integral_datum_item::data (InvolutionNbr inv) const
-  { return { ic,inv,simple_coroots }; }
-
-repr::codec integral_datum_item::data (InvolutionNbr inv, const WeylElt& w) const
-  { return { ic,inv, coroots_matrix(w) }; }
 
 } // |namespace subdatum|
 

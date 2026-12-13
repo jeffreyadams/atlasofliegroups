@@ -154,30 +154,32 @@ class SubSystemWithGroup : public SubSystem
   const WeylGroup& Weyl_group() const { return sub_W; }
 }; // |class SubSystemWithGroup|
 
-struct integral_datum_entry // hashable (integral) subset of positive roots
+// a structure representing a subset of positive root indices, made hashable
+struct integral_datum_entry
 {
-  // a set of poscoroots indexes posroots from 0, capacity |numPosRoots()|
-  RootNbrSet posroots; // a subset of positive system of |ic.root_datum()|
+  // a set of poscoroots indexes int_poscoroots from 0, capacity |numPosRoots()|
+  RootNbrSet int_poscoroots; // a subset of positive system of |ic.root_datum()|
 
-  integral_datum_entry (const RootNbrSet& p) : posroots(p) {}
+  integral_datum_entry (const RootNbrSet& p) : int_poscoroots(p) {}
 
   using Pooltype = std::vector<integral_datum_entry>;
   bool operator!=(const integral_datum_entry& other) const
-  { return posroots!=other.posroots; }
+  { return int_poscoroots!=other.int_poscoroots; }
   size_t hashCode(size_t modulus) const
   {
     size_t h = 2;
-    for (unsigned count = 0; count<posroots.capacity(); count+=32)
-      h = 243*h + posroots.range(count,32);
+    for (unsigned count = 0; count<int_poscoroots.capacity(); count+=32)
+      h = 243*h + int_poscoroots.range(count,32);
     return h&(modulus-1);
   }
  }; // |struct integral_datum_entry|
 
+// a value associated to a fundamental alcove facet, to be stored in inner class
 class integral_datum_item
 {
   const InnerClass& ic;
   SubSystem int_sys; // references full root datum, presents integral datum
-  int_Matrix simple_coroots; // convenience, for creating |codec| values
+  int_Matrix simple_coroots; // convenience, for creating |repr::codec| values
 
  public:
   integral_datum_item(InnerClass& ic,const RootNbrSet& int_posroots);
@@ -188,15 +190,11 @@ class integral_datum_item
   {}
 
   const SubSystem& int_system () const { return int_sys; }
-  SubSystem int_system (const WeylElt& w) const; // image by |w| in |Weyl_group|
 
   // root indices of images by |w| of integrally-simple coroots; must be positive
   sl_list<RootNbr> image_simples (const WeylElt& w) const; // again |w| in |W|
 
-  int_Matrix coroots_matrix (const WeylElt& w) const;
-
-  repr::codec data (InvolutionNbr inv) const;
-  repr::codec data (InvolutionNbr inv, const WeylElt& w) const;
+  const int_Matrix& coroots_matrix() const { return simple_coroots; }
 
 }; // |class integral_datum_item|
 
