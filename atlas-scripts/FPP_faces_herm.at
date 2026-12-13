@@ -3328,12 +3328,30 @@ set step_branch_min_factor = rat: 5/2 {rule 2 only once the last to_ht test took
     206.7, ungated 232.3: its many few-ms tests made branching cost 25 s). A 1000 ms gate lost
     most of the E8_q gain (350 s): branching late skips the cheap early branches that fill the
     K_type formula store which branch_irr_hash keeps for later, larger D.}
+{rule 3 (Dec 12 2026): the first height > ht in next_heights(p,N), N doubling (standard-module
+ heights, like rule 0, but from the fast list). Rule 2 switches to rule 3 for the current p once a
+ single branch_irr_hash call takes more than nth_switch_frac*last_test_ms (the time of the to_ht
+ test just finished): E8_s 304575 spent 1030 s and 4991 s branching between to_ht tests of
+ 2267 s and 1178 s. The switch lasts until next_test_height is called for a different p.}
+set nth_switch_frac = rat: 1/10
+set nth_rule3 = false
+set nth_rule3_count = int: 0
+set next_height_list(Param p, int ht, int top_ht) = int:
+    let N = 10 then hts = next_heights(p,N)
+    in while #hts = N and hts~[0] <= ht and N < 10000 do N *:= 2; hts := next_heights(p,N) od;
+       let j = first(for h in hts do h > ht od)
+       in if j >= 0 then min(hts[j],top_ht) elif ht < top_ht then top_ht else -1 fi
+
 set nth_cache_p = [Param]: []
 set nth_cache_D = int: -1
 set nth_cache_hts = [int]: []
 set step_branch_time = int: 0
 set next_test_height(Param p, int ht, int top_ht, int last_test_ms) = int:
-    if to_ht_step_rule != 2 or last_test_ms < floor(step_branch_min_factor*interrupt_base_time)
+    let () = if not (#nth_cache_p > 0 and p = nth_cache_p[0]) then nth_rule3 := false fi
+    in if to_ht_step_rule = 3 or (to_ht_step_rule = 2 and nth_rule3)
+    then let t = elapsed_ms() then ans = next_height_list(p,ht,top_ht)
+         in step_branch_time +:= elapsed_ms()-t; ans
+    elif to_ht_step_rule != 2 or last_test_ms < floor(step_branch_min_factor*interrupt_base_time)
     then next_height(p,ht)
     else let t = elapsed_ms()
 	 then cached = #nth_cache_p > 0 and p = nth_cache_p[0]
@@ -3346,8 +3364,16 @@ set next_test_height(Param p, int ht, int top_ht, int last_test_ms) = int:
 	 then D = max(nth_cache_D, min(next_height(p,ht),top_ht))
 	 in while ans = -2
 	    do if D > nth_cache_D
-	       then nth_cache_hts := (for c@mu in branch_irr_hash(p,D) do height(mu) od).sort.no_reps;
-		    nth_cache_D := D
+	       then let tb = elapsed_ms()
+		    in nth_cache_hts := (for c@mu in branch_irr_hash(p,D) do height(mu) od).sort.no_reps;
+		    nth_cache_D := D;
+		    if elapsed_ms()-tb > nth_switch_frac*last_test_ms
+		    then nth_rule3 := true; nth_rule3_count +:= 1;
+			 if print_int_flag
+			 then prints("  branch_irr_hash to ",D," took ",print_time_string(elapsed_ms()-tb),
+				     "; next_test_height switches to rule 3 for this p")
+			 fi
+		    fi
 	       fi;
 	       if #above(D) > 0 then ans := min(above(D))
 	       elif D >= top_ht then ans := -1
@@ -3384,6 +3410,9 @@ set alt_u_count = int: 0
  Whole FPP_unitary_hash_bottom_layer runs, same answers in every case: Spin(6,7) 1153 -> 497 s,
  Spin(6,8) 2061 -> 1655 s, E7_s 6574 -> 6559 s at mult 1/4.  mult 0 (is_unitary first) costs
  E7_s 18%: at x_open the to_ht ladder is the cheaper path.}
+{Dec 12 2026: the rule compares against u_pred, the predicted is_unitary cost, not u_time: alt_u sets
+ u_time to the last to_ht test time, which made u_due fire after every expensive to_ht test with budget
+ u_factor*(that test time) (E8_s 304575: 5921 s and 2533 s is_unitary tries between 740 s and 316 s to_ht).}
 set u_after_to_ht_flag = true
 set u_after_to_ht_mult = rat: 1/4
 set u_after_to_ht_count = int: 0
@@ -3417,6 +3446,7 @@ set is_unitary_test_big_SIMPLE_interrupt_Ufirst(Param p, int step) = bool:
        to_ht_time = int: u_predictor(p,ht, u_time + interrupt_base_time),{interrupt_base_time,}}
        test_time = int:0,
        start = elapsed_ms()
+  then u_pred = u_time {predicted is_unitary cost; alt_u lowers u_time but not u_pred}
   then () = if (hodge_status_flag and hodge_screen(p,ht,floor(to_ht_time*hodge_screen_use_frac)) < 0)
        	    {HT was -1 at all six of these: the screen computed the FULL hodge0
        	     and discarded everything above the bound.  Each site now passes the
@@ -3432,12 +3462,12 @@ set is_unitary_test_big_SIMPLE_interrupt_Ufirst(Param p, int step) = bool:
 	    	        ", u_time = ", print_time_string(u_time))
 	    fi
   then () = while result = 0
-       	    do let u_due = u_after_to_ht_flag and ht_spent >= u_after_to_ht_mult*u_time
+       	    do let u_due = u_after_to_ht_flag and ht_spent >= u_after_to_ht_mult*u_pred
 	    in if{A} u_time <= tuf(p)*to_ht_time or u_due
 	       then u_count+:=1; if u_due then u_after_to_ht_count +:= 1 fi;
 	       	    let start_u = elapsed_ms()
 	       	    then () = result := race_u(1,ht,u_time,to_ht_time,test_time,p,
-			      if u_due then floor(u_factor*u_time) else u_budget(p,u_time,to_ht_time) fi)
+			      if u_due then floor(u_factor*u_pred) else u_budget(p,u_time,to_ht_time) fi)
 		    in test_time:= elapsed_ms() - start_u;
 		       if print_int_flag
 		       then prints("result ",result," from is_unitary, in time ",
@@ -3448,7 +3478,8 @@ set is_unitary_test_big_SIMPLE_interrupt_Ufirst(Param p, int step) = bool:
 		       if result!=0
 		       then break
 		       else u_time:=max(u_predictor(p,10*interrupt_base_time*(u_count+1)),
-					(u_count+1)*u_time)
+					(u_count+1)*u_time);
+			    u_pred:=u_time
 		       fi
 	        fi{A}; { u_time <= tuf(p)*to_ht_time  }
 	       	if{B} to_ht_time <= thf(p)*u_time {to_ht_factor*to_ht_time < 2*floor(u_factor*u_time)}
