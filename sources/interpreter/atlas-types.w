@@ -3804,6 +3804,20 @@ void inner_class_of_real_form_wrapper(eval_level l)
     push_value(rf->ic_ptr);
 }
 
+@)
+void deformation_cache_size_wrapper(eval_level l)
+{ shared_real_form rf= get<real_form_value>();
+  if (l!=eval_level::no_value)
+    push_value(std::make_shared<int_value>(rf->rt().deformation_cache_size()));
+}
+@)
+void clear_deformation_cache_wrapper(eval_level l)
+{ shared_real_form rf= get<real_form_value>();
+  auto n = rf->rt().clear_deformation_cache(); // clear even if value unused
+  if (l!=eval_level::no_value)
+    push_value(std::make_shared<int_value>(n));
+}
+
 void real_form_to_inner_class_coercion()
 {@;push_value(get<real_form_value>()->ic_ptr); }
 
@@ -4117,6 +4131,10 @@ install_function(quasisplit_form_wrapper,@|"quasisplit_form"
 		,"(InnerClass->RealForm)");
 install_function(inner_class_of_real_form_wrapper
                 ,@|"inner_class","(RealForm->InnerClass)");
+install_function(deformation_cache_size_wrapper
+                ,@|"deformation_cache_size","(RealForm->int)");
+install_function(clear_deformation_cache_wrapper
+                ,@|"clear_deformation_cache","(RealForm->int)");
 install_function(components_rank_wrapper,@|"components_rank","(RealForm->int)");
 install_function(count_Cartans_wrapper
                 ,@|"nr_of_Cartan_classes","(RealForm->int)");

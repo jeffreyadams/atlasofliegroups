@@ -695,6 +695,16 @@ class Rep_table : public Rep_context
 
   ext_KL_hash_Table* shared_poly_table () { return &poly_hash; }
 
+  // the cache of |deformation_terms| results can grow large; scripts may
+  // query its size and clear it (returning the number of entries dropped)
+  size_t deformation_cache_size() const
+  { return deformation_terms_cache.size(); }
+  size_t clear_deformation_cache()
+  { size_t n = deformation_terms_cache.size();
+    decltype(deformation_terms_cache)().swap(deformation_terms_cache);
+    return n;
+  }
+
   // look up block which must be full; if not found construct and swallow crumbs
   blocks::common_block& lookup_full_block
     (const StandardRepr& sr, // input argument, should be dominant
