@@ -1681,7 +1681,21 @@ set uh_record(Param p, int T) = void:
 
 {pred_log_flag: see was_tested_to_ht; UTESTLOG/UINTERLOG/UPREDLOG are the is_unitary analogues}
 set pred_log_flag = false
+{The C++ cache of deformation_terms results (one per RealForm) can grow large:
+ +3 GB on E7_s with no time gain (12/13/26). Clearing it:
+ def_cache_clear_lambda_flag: after each (x,lambda) in FPP_unitary_hash_bottom_layer
+   (clears x.real_form only, not Levi real forms);
+ def_cache_clear_p_flag: after a completed is_unitary test or a NEGATIVE to_ht test on p
+   (clears p.real_form); a positive to_ht test keeps the cache, since p may be
+   tested again to a larger height.
+ Needs the built-in clear_deformation_cache (C++ after 716d238a).}
+set def_cache_clear_lambda_flag = true
+set def_cache_clear_p_flag = false
+set def_cache_cleared = int: 0 {entries dropped so far}
+set def_cache_clear(RealForm G) = void: def_cache_cleared +:= clear_deformation_cache(G)
+
 set was_tested(Param p, int T, bool ans) = void:
+    if def_cache_clear_p_flag then def_cache_clear(p.real_form) fi;
     if pred_log_flag then prints("UTESTLOG ",p.root_datum.rank," ",p," T=",T," ans=",ans) fi;
     record_u_time(p.real_form, T);
     uh_record(p, T);
@@ -1796,6 +1810,7 @@ set was_tested_inter(Param p, int T, int T_target) = void:
 {pred_log_flag: log every u_predictor_to_ht call (PREDLOG) and every completed to_ht test
  (TESTLOG), to compare predictions with actual times offline (join on param and HT).}
 set was_tested_to_ht(Param p,int N, int T, bool ans) = void:
+    if def_cache_clear_p_flag and not ans then def_cache_clear(p.real_form) fi;
     if pred_log_flag then prints("TESTLOG ",p.root_datum.rank," ",p," HT=",N," T=",T," ans=",ans) fi;
     if drain_plug_flag and T > drain_plug_time
     then prints(p," took ",print_time_string(T)," to test is_unitary_to_ht ", N,
