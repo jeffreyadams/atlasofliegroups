@@ -3304,11 +3304,67 @@ set is_unitary_test_big_SIMPLE_interrupt_old(Param p, int step, int time) = bool
  rule 2 (default): 3/2*test_time, i.e. experience only. Same E8_q parameter: 23 s, same answer;
  neutral on Spin(6,6) (whole group), E7_s KGB[20886:20892], the other E8_q parameter.}
 set to_ht_pred_rule = 2
+{nP rule (Dec 13 2026, nP_rule_flag): since the library caches deformation_terms by wall (b12091f4),
+ a to_ht test after a completed one on the same p costs only the walls new at the larger height.
+ E8_s 304575 (Utah, one ladder through next_heights): after the cold first test (148: 2 KL-sum
+ terms, 2346 s) each step cost 16-33 s per NEW term of oriented_KL_sum_to_ht(HT)(p) (nP), and
+ 0.1-2.6 s when nP did not grow; the height gap predicts badly (9 heights: 32, 176, 375 s).
+ So after a test of at least nP_gate_mult*interrupt_base_time, predict
+   3/2 * c * max(1, nP(ht) - nP(last completed height)),
+ c = seconds per new term: time on p since its first completed test over the terms gained since,
+ or (no gain yet) first test time over its nP, then capped by rule 2 (3/2*test_time): the first
+ test is mostly cold KL fill (304575: 1173 s per term at 148, ~20 s later).  Not capped later:
+ rule 2 then underpredicts steps with many new terms (304575 at 217: 138 s for 678 s).
+ The race records its tests on p in race_h.}
+set nP_rule_flag = true
+set nP_gate_mult = rat: 20
+set nP_rule_count = int: 0
+set nP_p = [Param]: []
+set nP_memo = [(int,int)]: []  {(ht, #oriented_KL_sum_to_ht(ht)(p)) for p = nP_p[0]}
+set nP_first = (int,int,int): (-1,0,0) {(height, nP, time) of the first completed test on p}
+set nP_last = (int,int): (-1,0)        {(height, nP) of the last completed test on p}
+set nP_since = int: 0                  {ms in tests on p after the first completed one}
+set nP_interrupted = false             {last test on p was interrupted: use rule 2, never shrink a retry}
+set nP_reset(Param p) = void:
+    if not (#nP_p > 0 and nP_p[0] = p)
+    then nP_p := [p]; nP_memo := []; nP_first := (-1,0,0); nP_last := (-1,0); nP_since := 0;
+    	 nP_interrupted := false
+    fi
+set nP_count(Param p, int ht) = int:
+    let () = nP_reset(p) then j = first(for (h,n) in nP_memo do h = ht od)
+    in if j >= 0 then let (,n) = nP_memo[j] in n
+       else let n = #oriented_KL_sum_to_ht(ht)(p) in nP_memo #:= (ht,n); n
+       fi
+{race_h calls this after each to_ht test on p (r != 0: completed)}
+set nP_record(Param p, int ht, int T, int r) = void:
+    if nP_rule_flag
+    then nP_reset(p);
+         let (h1,,) = nP_first
+	 in if h1 >= 0 then nP_since +:= T fi;
+	 nP_interrupted := r = 0;
+	 if r != 0 and (h1 >= 0 or T >= nP_gate_mult*interrupt_base_time)
+	 then let n = nP_count(p,ht)
+	      in if h1 < 0 then nP_first := (ht,n,T) fi; nP_last := (ht,n)
+	 fi
+    fi
+set nP_pred(Param p, int ht, int test_time) = int: {-1: no nP prediction}
+    if not nP_rule_flag or test_time < nP_gate_mult*interrupt_base_time or nP_interrupted then -1
+    else let () = nP_reset(p) then (h1,n1,T1) = nP_first, (hl,nl) = nP_last
+    	 in if h1 < 0 or hl < 0 or ht <= hl then -1
+	    else let n = nP_count(p,ht)
+	    	 in nP_rule_count +:= 1;
+		    if nl > n1 then ceil(3/2*nP_since/(nl-n1)*max(1,n-nl))
+		    else {only the first test so far, mostly cold KL fill: at most rule 2}
+		    	 min(ceil(3/2*T1/max(n1,1)*max(1,n-nl)), (3*test_time)\2)
+		    fi
+	    fi
+    fi
 {floored at 1 ms: a previous test under 1 ms gave 0, hence a to_ht budget of 0 and a certain
  interruption (seen in the race log, x_open, Oct 5 2026)}
 set next_to_ht_time(Param p, int ht, int test_time) = int:
     max(1, if to_ht_pred_rule = 0 then max(u_predictor_to_ht(p,ht), (3*test_time)\2)
-	   else (3*test_time)\2
+	   else let r3 = nP_pred(p,ht,test_time)
+	   	in if r3 >= 0 then r3 else (3*test_time)\2 fi
 	   fi)
 
 {Next height for a to_ht test in the routing loops, after a successful test at ht (-1: J(p) has
@@ -3390,6 +3446,7 @@ set race_h(int site, int ht, int u_time, int to_ht_time, Param p, int budget) = 
     let t = elapsed_ms() then r = is_unitary_to_ht_big_SIMPLE_interrupt(p,ht,budget)
     then T = elapsed_ms()-t
     in race_log_add(p, [site,1,ht,u_time,to_ht_time,budget,T,r]);
+       nP_record(p,ht,T,r);
        if r != 0 then th_ratio_record(p,to_ht_time,T) fi; r
 
 {alt_u_flag (Oct 9 2026).  An interrupted is_unitary keeps almost all its work, an interrupted
@@ -3398,7 +3455,9 @@ set race_h(int site, int ht, int u_time, int to_ht_time, Param p, int budget) = 
  tries).  Without this the race climbed heights 352..362 with to_ht tests of 1-1.7 h each (run1,
  4.5 h+) because u_time stayed at its first prediction (7554 s), and is_unitary then took 253 s.
  With it (asimov): false in 482 s.  E7_s [17000:17100] (asimov, two runs each): 421.5/421.8 s
- without, 414.6/417.7 s with (never fires there); same unitary Params.}
+ without, 414.6/417.7 s with (never fires there); same unitary Params.
+ Dec 13 2026: no longer true for the frontier: the library now keeps each finished wall, so an
+ interrupted to_ht keeps that work too (E8_s 304575: interrupted at 265 s, retry took 34 s).}
 set alt_u_flag = true
 set alt_u_min_mult = rat: 64
 set alt_u_count = int: 0
