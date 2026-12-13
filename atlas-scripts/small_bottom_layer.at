@@ -1,0 +1,291 @@
+{small_bottom_layer.at: the bottom layer test of min_bottom_elim_factors (bottom_layer.at), but
+ using the smaller theta-stable parabolic Q_small of theta_stable_data_small (smallQ.at), whose
+ Levi L_small is split, in place of the Q of theta_stable_quasi_data.  Restores the path that
+ small_test_flag gave before d65ac6cb (removed 10/11/26), kept in this separate file so that
+ bottom_layer.at stays readable and this can be deleted again.
+
+ Q_small depends on (x,lambda), not only on the LKT, so the bottom layer data are keyed on
+ (x,lambda) (made no-C- by to_no_Cminus_small) instead of on the LKT as in minBottomData.
+
+ Loading this file installs the test in mbef_test_hook (bottom_layer.at); small_bottom_mode says
+ what it does:
+   0  usual test only (as if this file were not loaded)
+   1  small test replaces the usual one (what small_test_flag did)
+   2  usual test first; when it allows p0, small test as well
+ Not ported from the usual test: staged heights, witness lift, fiber_derived_zero, the WU and
+ gr_status hooks.  Not used by min_bottom_elim_factors(p0,HT) (steve.at) or by more_bottom.
+ Old warning (6d29cc62): unequal rank is broken, the small Q not being theta-stable enough.}
+
+<bottom_layer.at
+<smallQ.at
+
+set small_bottom_mode = 1
+
+{one LK_data for each LKT of p = to_no_Cminus_small(parameter(x,lambda,0)), for Q_small}
+set min_small_bottom_factors(KGBElt x, ratvec lambda) = [LK_data]:
+    let p = to_no_Cminus_small(parameter(x,lambda,0*lambda)), start = elapsed_ms()
+    then (Q,pL) = theta_stable_data_small(p), G = p.real_form,
+    	 	  ProjK = projection_to_K_matrix(x.inner_class)
+    then SFRP = simple_factor_root_partition(Q), L = Q.Levi
+    then mus = [KType]: LKTs(p)
+    then muLs = [KType]: for mu in mus do highest_LK(mu,Q) od
+    then dermuLss = [[KType]]: for muL in muLs do derived_factor_K_types0(muL) od
+    then derLs = [RealForm]: derived_simple_factorsRF(L)
+    then derProjKinvs = for derL in derLs do right_inverse(projection_to_K_matrix(derL)) od
+    then DLjs = [int]: for derLj in derLs do next_heights(derLj) od
+    then xcLs = [KGBElt]: for muL in muLs do natural_KGB_elt(muL) od
+    then xcGs = [KGBElt]: for xcL in xcLs do embed_KGB(xcL,G) od
+    	 {this is needed to make shifts for L equal to shifts for G}
+    then derxcLss = [[KGBElt]]: for xcL in xcLs do derived_factor_KGBs0(xcL) od
+    then muwts= [vec]: for xcG@k in xcGs do K0_param(mus[k],xcG).lambda_minus_rho od
+    then K0s = [RealForm]: for xcG in xcGs do K_0(xcG) od
+    then dertauLss = [[[KType]]]: {[LKT i][derived factor j][k]}
+    	 for dermuLs in dermuLss
+    	 do for dermuLj@j in dermuLs
+	    do monomials(big_unitary_hash.branch_entry(dermuLj,DLjs[j]))
+	    od
+	 od
+    then dertauLjshiftss =
+    	 for dertauLs@i in dertauLss
+	 do for listj@j in dertauLs
+    	    do let dermuLwtj = K0_param(listj[0], derxcLss[i][j]).lambda_minus_rho
+	       in for dertauLjk in listj
+	       	  do K0_param(dertauLjk,derxcLss[i][j]).lambda_minus_rho - dermuLwtj od
+	    od
+	 od
+    then taushiftss = for dertauLjshifts in dertauLjshiftss
+    	 	      do for shiftlist@j in dertauLjshifts
+			 do let Sj = SFRP[j]
+		    	    in for dertauLjshift in shiftlist
+    	 	       	       do ProjK*(sum(G.rank, for xi@k in fundamental_coweights(derLs[j])
+			      	       	       do ((derProjKinvs[j]*dertauLjshift)*xi)*(G.simple_roots[Sj[k]])
+					       od))
+		       	       od
+		  	 od
+		      od
+    then Bs = [[[int]]]: for dertauLs in dertauLss do box(for list in dertauLs do #list od) od
+    then tauwtss = for B@i in Bs
+    	 	   do for b in B
+    	 	      do ratvec_as_vec(sum(rank(K0s[0]), for m@j in b do taushiftss[i][j][b[j]] od) + muwts[i])
+		      od
+		   od
+    then LKDatas = for tauwts@i in tauwtss
+    	 	   do for tauwt@k in tauwts
+       	 	      do if is_dominant(K0s[i],tauwt)
+		     	 then [(K0_K_type(xcGs[i], tauwt), for m@j in Bs[i][k] do dertauLss[i][j][m] od)]
+		     	 else []
+		     	 fi
+		      od.##
+		   od
+    then () = mbfTime +:= elapsed_ms() - start
+    in LKDatas
+
+{table of small bottom layer data indexed by (x,lambda) mod to_no_Cminus_small}
+set_type
+[min_small_bottom_data =
+( ( -> int) size
+  , ( -> ) clear
+  , ((KGBElt,ratvec)->[LK_data]) entry {one entry for each LKT}
+  , ((KGBElt,ratvec)->int) G_min_height {largest height of a G K-type in entry}
+  , ((KGBElt,ratvec)->vec) L_min_heights {heights for the derived factors of L_small}
+  )
+]
+
+set make_min_small_bottom_data () = min_small_bottom_data:
+(  let xl_hash = make_xlambda_hash()
+   then bottom_data = [[LK_data]]:[]
+   then heights = vec: []
+   then Lheights = [vec]: []
+   then clear() = void: xl_hash.clear(); bottom_data:=[]; heights := []; Lheights :=[]
+   then enter(KGBElt x, ratvec lambda) = int:
+       let (x0,lambda0) = to_no_Cminus_small(x,lambda)
+       then m = xl_hash.lookup((x0,lambda0))
+       in if m >= 0 then m else
+       {compute first, then enter key and values together (interrupt safety)}
+       let mbfs = min_small_bottom_factors(x0,lambda0)
+       then h = max(for mbf in mbfs do max(for (tau,) in mbf do height(tau) od) od)
+       then (,list) = mbfs[0][0]
+       then Lh = vec: for dertauL in list
+       	    	      do if next_heights_new_flag then next_heights_new(dertauL)
+		      	 else next_heights(dertauL.real_form)
+			 fi
+		      od
+       then () = bottom_data #:= mbfs; heights #:= h; Lheights #:= Lh
+       in xl_hash.match((x0,lambda0))
+       fi
+   in
+   ( @int: xl_hash.size()
+   , clear
+   , (KGBElt x, ratvec lambda) [LK_data]: bottom_data[enter(x,lambda)]
+   , (KGBElt x, ratvec lambda) int: heights[enter(x,lambda)]
+   , (KGBElt x, ratvec lambda) vec: Lheights[enter(x,lambda)]
+   )
+)
+
+set minSmallBottomData = make_min_small_bottom_data()
+
+set small_mbef_count = [int]: [0,0,0,0] {tests, p0 caught, pL0 not hermitian, no summand of pL with LKT muL}
+set small_mbef_time = int: 0
+
+{bottom layer test of the FINAL Param p0 for Q_small: false guarantees p0 is not unitary}
+set min_small_bottom_elim_factors_test(Param p0) = bool:
+    let start = elapsed_ms(), (Q,pL) = theta_stable_data_small(p0), x = p0.x, lambda = p0.lambda
+    then () = if every_MBEF_flag
+    	      then prints("starting small MBEF(",p0.x.number,",",p0.lambda,",",p0.nu,") at time ",
+    	      print_time_string(start))
+	      fi
+    then () = small_mbef_count[0] +:= 1
+    then DG = minSmallBottomData.G_min_height(x,lambda)
+    then mu = LKTs(p0)[0]
+    then (muL,dermuLjs) = highest_LK_derived(mu,Q)
+    then pLis = monomials(1*pL)
+    then i0 = first(for pLi in pLis do (K_type_pol(pLi*0))[muL].!= od)
+    in if i0 < 0
+       then small_mbef_count[3] +:= 1; small_mbef_time +:= elapsed_ms()-start; return true
+       fi;
+    let pL0 = pLis[i0] {now has LKT muL}
+    in if not is_hermitian(pL0)
+       then small_mbef_count[2] +:= 1; small_mbef_time +:= elapsed_ms()-start; return true
+       fi;
+    let derpL0js = derived_factor_params0(pL0)
+    then DLs = minSmallBottomData.L_min_heights(x,lambda)
+    then Kp0 = K_type_pol(1*(p0*0))
+    then LKDatas = for LKData in minSmallBottomData.entry(x,lambda)
+		   do let (mui, ) = LKData[0]
+		      in if Kp0[mui].!= then [LKData] else [] fi
+		   od.## {one for each LKT of p0}
+    {First pass: signatures only for factors not already known unitary; known-unitary
+     factors only matter through whether their multiplicity is 0 (as in bottom_layer.at)}
+    then nf = #derpL0js
+    then known = [bool]: for j:nf do false od
+    then Lbranches = [KTypePol]: for j:nf do null_K_module(derpL0js[j].real_form) od
+    then existNU = false
+    then () = for derpL0j@j in derpL0js
+    	 do if big_unitary_hash.nu_height_lookup_int(derpL0j,DLs[j]).<=
+	    then let sig = branch_std(big_unitary_hash.sig_entry(derpL0j, DLs[j]),DLs[j])
+	    	 in if not is_pure(sig) then existNU:=true fi;
+		    known[j] := true;
+		    Lbranches[j] := if int_part(sig[dermuLjs[j]]) = 0 then s*sig else sig fi
+	    fi
+	 od
+    in if not existNU then small_mbef_time +:= elapsed_ms()-start; return true fi;
+    let ubr_done = [bool]: for j:nf do false od
+    then answer = true
+    then () = for LKData in LKDatas
+	 do if answer
+	    then let rfs = for dermuLj in (let (,l) = LKData[0] in l) do dermuLj.real_form od
+		 then LB = for j:nf do if known[j] then regroup(rfs[j],Lbranches[j]) else Lbranches[j] fi od
+		 then UB = [KTypePol]: LB, ub_done = [bool]: for j:nf do false od
+		 in for (,list) in LKData[1:]
+		    do if answer
+		       then let coeff = Split: 1
+			    then () = for j:nf do if known[j] then coeff*:= LB[j][list[j]] fi od
+			    in if s_part(coeff) != 0
+			       then let zero = false
+				    in for j:nf
+				       do if not known[j] and not zero
+					  then if not ubr_done[j]
+					       then Lbranches[j] := branch_irr_hash(derpL0js[j], DLs[j]);
+						    ubr_done[j] := true
+					       fi;
+					       if not ub_done[j]
+					       then UB[j] := regroup(rfs[j],Lbranches[j]); ub_done[j] := true
+					       fi;
+					       if int_part(UB[j][list[j]]) = 0 then zero := true fi
+					  fi
+				       od;
+				       if not zero then answer := false fi
+			       fi
+		       fi
+		    od
+	    fi
+	 od
+    in if not answer
+       then small_mbef_count[1] +:= 1;
+       	    good_hash.match(p0); big_unitary_hash.numatch_height(p0,DG)
+       else mbef_pass_hash.match(p0)
+       fi;
+       small_mbef_time +:= elapsed_ms()-start;
+       if every_MBEF_flag then prints("  ",answer) fi;
+       answer
+
+set small_mbef_string() = string:
+    "small bottom layer (mode " + small_bottom_mode.to_string + "): " + small_mbef_count[0].to_string +
+    " tests, " + small_mbef_count[1].to_string + " caught, " + small_mbef_count[2].to_string +
+    " pL0 not hermitian, " + small_mbef_count[3].to_string + " no pL summand with LKT muL, in " +
+    print_time_string(small_mbef_time)
+
+set small_mbef_dispatch(Param p0) = bool:
+    case small_bottom_mode
+    in min_bottom_elim_factors_test(p0)
+    ,  min_small_bottom_elim_factors_test(p0)
+    ,  min_bottom_elim_factors_test(p0) and min_small_bottom_elim_factors_test(p0)
+    else min_bottom_elim_factors_test(p0)
+    esac
+
+set ignore_small_hook = mbef_test_hook := [small_mbef_dispatch]
+
+{more_bottom from the small Levi: as more_L_elim_bool (bottom_layer.at), but the maximal
+ theta-stable Q run over max_Qs(Q_small), and pL on Q.Levi is induced from the summand of pL_small
+ with LKT muL.  (The quasisplit Levi of theta_stable_quasi_data may have no proper Q above it, while
+ the small Levi does.)  No memos: more_lift_pre and more_bottom_factors key on (mu, Q.S) only, which
+ does not tell the small Q's from the quasisplit ones.  extra_steps raises the L-heights used.}
+set small_more_bottom_factors(KType mu, KGPElt Q, int extra_steps) = LK_data:
+    let G = mu.real_form, (muL,dermuLs) = highest_LK_derived(mu,Q)
+    then derLs = derived_simple_factorsRF(Q.Levi), SFRP = simple_factor_root_partition(Q)
+    then ProjK = projection_to_K_matrix(mu.inner_class)
+    then derProjKinvs = for derL in derLs do right_inverse(projection_to_K_matrix(derL)) od
+    then xcL = natural_KGB_elt(muL) then xcG = embed_KGB(xcL,G), derxcLs = derived_factor_KGBs0(xcL)
+    then muwt = K0_param(mu,xcG).lambda_minus_rho, K0 = K_0(xcG)
+    then hts = for dermuLj in dermuLs
+    	       do let hs = next_heights(dermuLj, more_L_steps(dermuLj) + extra_steps)
+	       	  in if #hs = 0 then height(dermuLj) else hs~[0] fi
+	       od
+    then dertauLs = [[KType]]:
+    	 for dermuLj@j in dermuLs do monomials(big_unitary_hash.branch_entry(dermuLj, hts[j])) od
+    then taushifts = [[ratvec]]:
+    	 for listj@j in dertauLs
+    	 do let Sj = SFRP[j], base = K0_param(listj[0], derxcLs[j]).lambda_minus_rho
+	    in for dertauLj in listj
+	       do let sh = K0_param(dertauLj,derxcLs[j]).lambda_minus_rho - base
+	       	  in ProjK*(sum(G.rank, for xi@k in fundamental_coweights(derLs[j])
+		     	   do ((derProjKinvs[j]*sh)*xi)*(G.simple_roots[Sj[k]]) od))
+	       od
+	 od
+    then B = box(for list in dertauLs do #list od)
+    in for b in B
+       do let tauwt = ratvec_as_vec(sum(rank(K0), for m@j in b do taushifts[j][m] od) + muwt)
+	  in if is_dominant(K0,tauwt)
+	     then [(K0_K_type(xcG, tauwt), for m@j in b do dertauLs[j][m] od)]
+	     else []
+	     fi
+       od.##
+
+{report for each maximal Q above Q_small: Levi, #bottom-layer K-types to bound, pL hermitian,
+ and a failing tau (witness: p0 nonunitary) if found.  Returns the witnesses found.}
+set small_more_L_report(Param p0, int bound, int extra_steps) = [KType]:
+    let G = p0.real_form, (Qm,pLm) = theta_stable_data_small(p0), mu = LKTs(p0)[0]
+    then muLm = highest_LK(mu,Qm)
+    then pLmis = monomials(1*pLm)
+    then i0 = first(for pLmi in pLmis do (K_type_pol(pLmi*0))[muLm].!= od)
+    then () = if i0 < 0 then prints("no summand of pL_small with LKT muL"); return [] fi
+    then pLm0 = pLmis[i0]
+    then wits = [KType]: []
+    then () = for Q in max_Qs(Qm)
+    	 do if #(Q.S) < G.semisimple_rank
+	    then let t = elapsed_ms()
+	    	 then data = to_ht(small_more_bottom_factors(mu,Q,extra_steps), bound)
+	    	 then pL = first_param(theta_induce_standard(pLm0,Q.Levi))
+		 then herm = is_hermitian(pL)
+		 then fail = if #data > 1 and herm
+		      	     then let (,dermuLjs) = highest_LK_derived(mu,Q) in bef_sig_test(pL, dermuLjs, data)
+			     else [KType]: []
+			     fi
+		 in prints("  Q.S=", Q.S, " L=", Q.Levi, " #K-types ", #data, " max ht ", max_ht(data),
+		    	   " pL herm ", herm, " witness ", fail,
+			   if #fail > 0 then " height " + height(fail[0]).to_string else "" fi,
+			   " (", print_time_string(elapsed_ms()-t), ")");
+		    wits ##:= fail
+	    fi
+	 od
+    in wits

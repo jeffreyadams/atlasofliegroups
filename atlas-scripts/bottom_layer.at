@@ -980,9 +980,12 @@ set mbef_count_string() = string:
 {-1: p0 nonunitary (a bottom-layer witness); 1: p0 unitary (recorded in big_unitary_hash, by
  mbef_wu_unitary, gr_status or earlier); 0: don't know. Callers treat -1 as false used to be
  treated and 0 as true; 1 is known unitarity, also recorded for status (11/12/26).}
+{small_bottom_layer.at installs its test here (smaller theta-stable Q, split Levi); empty = usual test}
+set mbef_test_hook = [(Param->bool)]: []
 set min_bottom_elim_factors(Param p0) = int:
     let pass = if good_hash.lookup(p0) >= 0 then mbef_repeat_count +:= 1; false
     	       elif mbef_pass_hash.lookup(p0) >= 0 then mbef_repeat_count +:= 1; true
+    	       elif #mbef_test_hook > 0 then mbef_test_hook[0](p0)
     	       else min_bottom_elim_factors_test(p0)
     	       fi
     in if not pass then -1 elif big_unitary_hash.ulookup(p0) >= 0 then 1 else 0 fi
