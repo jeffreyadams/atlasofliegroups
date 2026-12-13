@@ -10,7 +10,12 @@
  alpha over the reduced restricted roots of A_z occurring in n with <nu_z,alpha> != 0.
  Roots with <nu_z,alpha> < 0 give minus the Jantzen sum because A(-s)A(s) is a scalar.
  Then S = J(Ind pi_M) + k0 [Ind pi_M] for an integer k0, so
-   Ind_P(pi_M) is irreducible  iff  S is an integer multiple of [Ind_P(pi_M)].
+   the Jantzen filtration of Ind_P(pi_M) is trivial  iff  S is an integer multiple of [Ind_P(pi_M)].
+ A trivial Jantzen filtration does NOT imply Ind_P(pi_M) irreducible: for real parabolic induction
+ it always fails for unitary induction from a hermitian pi_M (a_M part of nu = 0), where the
+ reducibility comes from self-intertwiners. In Sp(8,R), maximal M, hermitian pi_M with a_M part of
+ nu = 0 (the ind_test setting): 7,852 of 20,400 inductions reducible, jp_is_multiple true for all.
+ jp_test compares with irreducibility only at G-regular gamma, where no mismatch has been seen.
 
  M is given as the Levi of the roots beta with beta*h = 0, h = v - theta^t v (so h is in a_M),
  at x = x_open; n = roots with beta*h > 0.}
