@@ -1831,7 +1831,7 @@ set branch_irr_hash(Param p, int D) = KTypePol:
     if my_branch_flag
     then let CF = character_formula_to_ht(p,D)
     	 in big_unitary_hash.branch(K_type_pol(CF),D)
-    else branch_std(K_type_pol(character_formula(p)),D)
+    else branch_std(K_type_pol(character_formula_to_ht(p,D)),D)
     fi
 
 set branch_std_hash(KTypePol P, int D) = KTypePol:
