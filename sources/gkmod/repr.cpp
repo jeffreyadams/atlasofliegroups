@@ -1522,17 +1522,8 @@ Rep_table::Rep_table(RealReductiveGroup &G)
 , poly_pool{ext_kl::Pol(0),ext_kl::Pol(1)}, poly_hash(poly_pool)
 , block_list(), place()
 , KTF_table()
-{ all_tables.insert(this); }
-Rep_table::~Rep_table() { all_tables.erase(this); }
-
-std::unordered_set<Rep_table*> Rep_table::all_tables;
-
-size_t Rep_table::clear_all_deformation_caches()
-{ size_t n=0;
-  for (Rep_table* t : all_tables)
-    n += t->clear_deformation_cache();
-  return n;
-}
+{}
+Rep_table::~Rep_table() = default;
 
 void Rep_table::add_block_FA // this creates a full block
   (const StandardReprMod& srm, TwoRankFlags integrality)

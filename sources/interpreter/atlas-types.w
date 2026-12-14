@@ -1045,6 +1045,7 @@ public:
   inner_class_weak_ptr& lookup (const WeightInvolution& delta) const;
     // find or create empty
   const WeylGroup& W () const;
+  static size_t clear_deformation_caches(); // of all real forms reachable
 };
 
 @ We need to define the static members declared in the class definition. The
@@ -3264,6 +3265,7 @@ static shared_inner_class build
   shared_inner_class dual () const;
 @) // tables for |real_form_value| identification:
   mutable std::vector<real_form_weak_ptr> real_form_wptr;
+  size_t clear_deformation_caches() const; // of its live shared real forms
 };
 
 @ The constructor used to be complicated by the storage of a dual |InnerClass|
@@ -3678,6 +3680,7 @@ public:
    // generate and return $K\backslash G/B$ set
   const Rep_context& rc() const;
   Rep_table& rt() const;
+  size_t clear_deformation_cache() const; // does not create a |Rep_table|
 private:
   mutable Rep_table* rt_p;
     // owned pointer, initially |nullptr|, assigned at most once
@@ -3740,6 +3743,36 @@ it will live as long as those parameter values do.
     {@; return *(rt_p==nullptr ? rt_p=new Rep_table(val) : rt_p); }
 @)
   real_form_value::~real_form_value () @+{@; delete rt_p; }
+
+@ To clear the |deformation_terms| caches of all real forms without the
+library keeping a list of its |Rep_table|s, we walk the tables that already
+serve for sharing: the |store| of root data, the inner classes recorded in each
+root datum, and the real forms recorded in each inner class. Real forms built
+with an explicit cocharacter are not recorded (see |real_form_value::build|),
+so their caches are not reached; scripts can clear those with
+|clear_deformation_cache@@RealForm|.
+
+@< Function def...@>=
+size_t real_form_value::clear_deformation_cache() const
+{@; return rt_p==nullptr ? 0 : rt_p->clear_deformation_cache(); }
+@)
+size_t inner_class_value::clear_deformation_caches() const
+{ size_t n=0;
+  for (const auto& w : real_form_wptr)
+    if (auto rf = w.lock())
+      n += rf->clear_deformation_cache();
+  return n;
+}
+@)
+size_t root_datum_value::clear_deformation_caches()
+{ size_t n=0;
+  for (const auto& w : store)
+    if (auto rd = w.lock())
+      for (auto it=rd->classes.begin(); not rd->classes.at_end(it); ++it)
+        if (auto ic = it->second.lock())
+          n += ic->clear_deformation_caches();
+  return n;
+}
 
 @ When printing a real form, we give the name by which it is known in the parent
 inner class, and provide some information about its topology. The names of the
@@ -3819,7 +3852,7 @@ void clear_deformation_cache_wrapper(eval_level l)
 }
 @)
 void clear_all_deformation_caches_wrapper(eval_level l)
-{ auto n = Rep_table::clear_all_deformation_caches(); // also if value unused
+{ auto n = root_datum_value::clear_deformation_caches(); // also if value unused
   if (l!=eval_level::no_value)
     push_value(std::make_shared<int_value>(n));
 }
