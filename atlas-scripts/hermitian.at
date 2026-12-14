@@ -1684,15 +1684,17 @@ set pred_log_flag = false
 {The C++ cache of deformation_terms results (one per RealForm) can grow large:
  +3 GB on E7_s with no time gain (12/13/26). Clearing it:
  def_cache_clear_lambda_flag: after each (x,lambda) in FPP_unitary_hash_bottom_layer
-   (clears x.real_form only, not Levi real forms);
+   (clears the caches of ALL real forms, Levi ones included; E7_s: peak 10.1 -> 7.0 GB
+   clearing x.real_form only, same time and answers);
  def_cache_clear_p_flag: after a completed is_unitary test or a NEGATIVE to_ht test on p
    (clears p.real_form); a positive to_ht test keeps the cache, since p may be
    tested again to a larger height.
- Needs the built-in clear_deformation_cache (C++ after 716d238a).}
+ Needs the built-ins clear_deformation_cache@RealForm and @void (C++ f8250968).}
 set def_cache_clear_lambda_flag = true
 set def_cache_clear_p_flag = false
 set def_cache_cleared = int: 0 {entries dropped so far}
 set def_cache_clear(RealForm G) = void: def_cache_cleared +:= clear_deformation_cache(G)
+set def_cache_clear_all() = void: def_cache_cleared +:= clear_deformation_cache()
 
 set was_tested(Param p, int T, bool ans) = void:
     if def_cache_clear_p_flag then def_cache_clear(p.real_form) fi;

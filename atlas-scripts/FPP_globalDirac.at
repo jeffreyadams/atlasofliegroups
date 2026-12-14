@@ -2663,7 +2663,7 @@ this for a long time, leading to wrong answers for PSU(2,2).}
 				      	   LF, pol_hash, Uhash, fancy_tester)
 				      fi
 			       then () = finish_g(x_sc,lambda_sc)
-			       then () = if def_cache_clear_lambda_flag then def_cache_clear(x_sc.real_form) fi
+			       then () = if def_cache_clear_lambda_flag then def_cache_clear_all() fi
 			       then () = if disconn_flag
 	   	     	       	       	 then for psc in Uhash.list()[CUH:]
 		     	       	    	      do for p in sc_descends(psc, G, M)

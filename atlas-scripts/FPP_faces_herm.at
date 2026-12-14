@@ -3472,8 +3472,10 @@ set alt_u_count = int: 0
 {Dec 12 2026: the rule compares against u_pred, the predicted is_unitary cost, not u_time: alt_u sets
  u_time to the last to_ht test time, which made u_due fire after every expensive to_ht test with budget
  u_factor*(that test time) (E8_s 304575: 5921 s and 2533 s is_unitary tries between 740 s and 316 s to_ht).}
+{Dec 13 2026: default mult 1/4 -> 1 (E7_s with mult 1: same answers, no slowdown; with 1/4,
+ E8_s 304575 tried is_unitary right after the first to_ht step, interrupted after 3405 s).}
 set u_after_to_ht_flag = true
-set u_after_to_ht_mult = rat: 1/4
+set u_after_to_ht_mult = rat: 1 {1/4 until Dec 13 2026}
 set u_after_to_ht_count = int: 0
 set is_unitary_test_big_SIMPLE_interrupt_Ufirst(Param p, int step) = bool:
   if skip_routing(p.real_form) then return is_unitary_hash_big_SIMPLE(p) fi;
