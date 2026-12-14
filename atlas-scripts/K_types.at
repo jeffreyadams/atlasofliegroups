@@ -39,10 +39,13 @@ then ans = if my_branch_flag
        fi;
        ans
 
-set branch_irr (Param p, int bound) = KTypePol:
+{branch_irr_old: branches the FULL character formula, then truncates. The current branch_irr
+ (kl.at, after character_formula_to_ht) uses character_formula_to_ht instead, and is often much
+ faster: E8_s x=304575, height 148: 699 s / 32 GB old, 14 s / 1.7 GB new.}
+set branch_irr_old (Param p, int bound) = KTypePol:
    branch_std(K_type_pol(character_formula(p)),bound)
 
-set branch_irr (ParamPol P,int bound) = KTypePol:
+set branch_irr_old (ParamPol P,int bound) = KTypePol:
   branch_std(K_type_pol(character_formula(P)),bound)
  
 { multiplicity of K-type p_K in standard module p }

@@ -981,6 +981,12 @@ set character_formula_to_ht(Param p, int HT) = ParamPol:
 set character_formula_to_ht (ParamPol P, int HT) = ParamPol:
     map(((Param->ParamPol): (Param p): character_formula_to_ht(p, HT)), P)
 
+{K-type multiplicities of the irreducible(s) to height HT (branch_irr_old in K_types.at
+ branched the full character formula). Built-in branch: branch_std is defined later.}
+set branch_irr (ParamPol P, int HT) = KTypePol:
+    branch(K_type_pol(character_formula_to_ht(P,HT)),HT)
+set branch_irr (Param p, int HT) = KTypePol: branch_irr(ParamPol: p,HT)
+
 {
  Hashed K_type_pol(character_formula_to_ht(p,HT)), modelled on defHashHtTime.  For each
  Param we keep the KTypePol already computed and the greatest height it was computed to, so
