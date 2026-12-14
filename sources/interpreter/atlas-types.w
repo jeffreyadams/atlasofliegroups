@@ -3817,6 +3817,12 @@ void clear_deformation_cache_wrapper(eval_level l)
   if (l!=eval_level::no_value)
     push_value(std::make_shared<int_value>(n));
 }
+@)
+void clear_all_deformation_caches_wrapper(eval_level l)
+{ auto n = Rep_table::clear_all_deformation_caches(); // also if value unused
+  if (l!=eval_level::no_value)
+    push_value(std::make_shared<int_value>(n));
+}
 
 void real_form_to_inner_class_coercion()
 {@;push_value(get<real_form_value>()->ic_ptr); }
@@ -4135,6 +4141,8 @@ install_function(deformation_cache_size_wrapper
                 ,@|"deformation_cache_size","(RealForm->int)");
 install_function(clear_deformation_cache_wrapper
                 ,@|"clear_deformation_cache","(RealForm->int)");
+install_function(clear_all_deformation_caches_wrapper
+                ,@|"clear_deformation_cache","(->int)");
 install_function(components_rank_wrapper,@|"components_rank","(RealForm->int)");
 install_function(count_Cartans_wrapper
                 ,@|"nr_of_Cartan_classes","(RealForm->int)");

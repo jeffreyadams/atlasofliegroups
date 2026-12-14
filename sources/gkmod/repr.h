@@ -15,6 +15,7 @@
 #include <vector>
 #include <list>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "Atlas.h"
 
@@ -681,6 +682,7 @@ class Rep_table : public Rep_context
   };
   std::unordered_map<StandardRepr,sl_list<std::pair<StandardRepr,int> >,SR_hasher>
     deformation_terms_cache;
+  static std::unordered_set<Rep_table*> all_tables; // every live |Rep_table|
 
   using bl_it = std::list<blocks::common_block>::iterator;
   std::vector<std::pair<bl_it, BlockElt> > place; // parallel to |reduced_pool|
@@ -704,6 +706,9 @@ class Rep_table : public Rep_context
     decltype(deformation_terms_cache)().swap(deformation_terms_cache);
     return n;
   }
+  // clear the caches of all |Rep_table|s (of all real forms), returning the
+  // total number of entries dropped
+  static size_t clear_all_deformation_caches();
 
   // look up block which must be full; if not found construct and swallow crumbs
   blocks::common_block& lookup_full_block
