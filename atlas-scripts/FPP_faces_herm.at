@@ -2722,8 +2722,8 @@ set is_unitary_hash_big_SIMPLE(Param p, int TIME) = int:
        fi
 
 {increase the interruptible times by this}
-set to_ht_factor = rat: 12{was 5; 1 bad at 20890 4/7/26} {4 4/18/26}
-set u_factor = rat: 8 {2; changed to 1 4/7/26}
+set to_ht_factor = rat: 2 {12 until Dec 15 2026} {was 5; 1 bad at 20890 4/7/26} {4 4/18/26}
+set u_factor = rat: 3/2 {8 until Dec 15 2026} {2; changed to 1 4/7/26}
 
 {if (predicted u_time)/(predicted to_ht_time) exceeds try_u_factor, then skip u
 in favor of to_ht. Increasing u_factor allows more u tests.}
@@ -3377,7 +3377,7 @@ set next_to_ht_time(Param p, int ht, int test_time) = int:
  E8_q x=66989, nu=[6,-2,-2,2,0,0,2,3]: rule 0 tests 23 heights (407 s); rule 2 tests only 274,
  285, 308 (250 s with the gate below). Geometric skipping of next_height (tried) can land on
  one very expensive height (686 s) and loses.}
-set to_ht_step_rule = 2
+set to_ht_step_rule = 4 {2 until Dec 15 2026}
 set step_branch_min_factor = rat: 5/2 {rule 2 only once the last to_ht test took at least
     step_branch_min_factor*interrupt_base_time ms (290 ms on David's laptop). Gate 300 ms:
     E8_q param 249.8 s (ungated 254.7, rule 0 406.6), Spin(6,6) whole group 210.7 s (rule 0
@@ -3402,12 +3402,30 @@ set nth_cache_p = [Param]: []
 set nth_cache_D = int: -1
 set nth_cache_hts = [int]: []
 set step_branch_time = int: 0
+{rule 4 (Dec 14 2026, David): the first two to_ht tests of p get their heights as in rule 2 (with
+ its switch to rule 3); after that each step goes from ht to min(top_ht, ht + (top_ht-height(p))\nth4_div),
+ so the ladder has at most about nth4_div more tests (Dec 15 2026: default; full E7_s 7257 s -> 5330 s
+ with nth4_div 8, same faces; E8_s 304575 with factors 3/2 passed height 283 at 16865 s, where rule 2
+ passed only 246 at 61005 s). Rule 4 also turns off the alt_u reset of
+ u_time in is_unitary_test_big_SIMPLE_interrupt_Ufirst: is_unitary runs when the u_predictor value
+ is <= tuf(p) times the to_ht prediction.}
+set nth4_div = 12
+set nth4_p = [Param]: []
+set nth4_calls = int: 0
+set nth4_count = int: 0
 set next_test_height(Param p, int ht, int top_ht, int last_test_ms) = int:
     let () = if not (#nth_cache_p > 0 and p = nth_cache_p[0]) then nth_rule3 := false fi
-    in if to_ht_step_rule = 3 or (to_ht_step_rule = 2 and nth_rule3)
+    then () = if not (#nth4_p > 0 and p = nth4_p[0]) then nth4_p := [p]; nth4_calls := 0 fi
+    then n4 = nth4_calls
+    then () = nth4_calls := n4 + 1
+    in if to_ht_step_rule = 4 and n4 >= 1
+    then nth4_count +:= 1;
+	 if ht >= top_ht then -1 else min(top_ht, ht + max(1,(top_ht-height(p))\nth4_div)) fi
+    elif to_ht_step_rule = 3 or ((to_ht_step_rule = 2 or to_ht_step_rule = 4) and nth_rule3)
     then let t = elapsed_ms() then ans = next_height_list(p,ht,top_ht)
          in step_branch_time +:= elapsed_ms()-t; ans
-    elif to_ht_step_rule != 2 or last_test_ms < floor(step_branch_min_factor*interrupt_base_time)
+    elif (to_ht_step_rule != 2 and to_ht_step_rule != 4)
+    	 or last_test_ms < floor(step_branch_min_factor*interrupt_base_time)
     then next_height(p,ht)
     else let t = elapsed_ms()
 	 then cached = #nth_cache_p > 0 and p = nth_cache_p[0]
@@ -3574,8 +3592,9 @@ set is_unitary_test_big_SIMPLE_interrupt_Ufirst(Param p, int step) = bool:
 			     if ht < 0 then result:=1; big_unitary_hash.umatch(p); break fi;
 			     {alt_u_flag: after a positive to_ht test that took at least alt_u_min_mult
 			      interrupt_base_time's, let the next pass try is_unitary with a budget tied to
-			      that test's time, whatever u_time predicted}
-			     if alt_u_flag and test_time < u_time and
+			      that test's time, whatever u_time predicted. Not under rule 4: there u_time
+			      is always the u_predictor value (David, Dec 14 2026)}
+			     if alt_u_flag and to_ht_step_rule != 4 and test_time < u_time and
 			     	test_time >= alt_u_min_mult*interrupt_base_time
 			     then alt_u_count +:= 1; u_time := test_time
 			     fi
