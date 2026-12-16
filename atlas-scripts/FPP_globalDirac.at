@@ -2089,6 +2089,10 @@ fancy_tester) = void:
     then LPms = (KGBElt x, ratvec lambda) Lvd_Perm2:
     	 let LP = LPm_table.LPm_entry(Gsc,x.involution, ratvec_as_vec(lambda+x.involution*lambda))
 	 in if FPP_def_flag then deform_trim(LP,x,lambda) else LP fi
+    {isotwistKGBs is slow (4 ms on E7_s): compute it once for each x, not for each (x,lambda)}
+    then xtwists_at = [[KGBElt]]: for :KGB_size(Gsc) do [] od
+    then xtwists_of = (KGBElt x) [KGBElt]:
+    	 (if #xtwists_at[x.number] = 0 then xtwists_at[x.number] := isotwistKGBs(x) fi; xtwists_at[x.number])
     then old_face_verbose = face_verbose, old_time_verbose = time_verbose,
     	 old_test_verbose = test_verbose, old_test_slightly_verbose = test_slightly_verbose
     then () = face_verbose:=false; time_verbose:=false; test_verbose:=false; test_slightly_verbose:=false
@@ -2156,7 +2160,7 @@ fancy_tester) = void:
 		 then if FPP_report_flag
 		      then prints("Already computed (",x,",",lambda,")")
 		      fi
-		 else let xtwists = isotwistKGBs(x_sc), twists = all_lambda_differential_0(x_sc)
+		 else let xtwists = xtwists_of(x_sc), twists = all_lambda_differential_0(x_sc)
 		      then tw = first(for y_sc in xtwists[1:] do is_finished(y_sc, lambda_sc) od)
 		      then () = if tw.>=
 		     	       	then for psc in Uhash_at_x(xtwists[tw+1])
