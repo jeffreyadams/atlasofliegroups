@@ -45,6 +45,48 @@ puts the corresponding R-packet of K-types in R_packet_hash}
    	 od
      in xlambdas
 
+{FAMILIES BY LKTs. Let q = anti_finalize(parameter(mu)), so LKTs(q) is the R-packet of mu. The
+ invariant form on LKTs(q) is either definite, and then the R-packet is one family; or it has signature
+ (m,m), and then the positive and the negative K-types are two families. Every (x,lambda) in
+ FPP_lambdas(x) (short: definite on LKTs) has all its LKTs in one family.}
+
+{the form on the R-packet of mu, as 1 or s times each K-type. If q is not fixed by the distinguished
+ involution there is no form; then every coefficient is 1, so that the R-packet is one family.}
+set R_packet_form(KType mu) = KTypePol:
+    let G = mu.real_form, q = anti_finalize(parameter(mu))*0
+    in if twist(q.x) = q.x and q = twist(q)
+       then convert_cform_hermitian(K_type_pol(finalize_extended(q,G.distinguished_involution)))
+       else null_K_module(G) + for nu in LKTs(q) do (Split:1,nu) od
+       fi
+
+{the (x,lambda) with wanted(height), one list for each family: by increasing x in each list, and the
+ lists by decreasing height (all (x,lambda) in a family have the same height)}
+set xlams_LKT(RealForm G, (int->bool) wanted) = [[(KGBElt,ratvec)]]:
+    let Ks = make_KType_hash(), fam = [int]: [] {Ks.index(j) is in family fam[j]}
+    then lists = [[(KGBElt,ratvec)]]: [], hts = [int]: []
+    then add = (KType mu) void: {put the R-packet of mu in Ks}
+    	 let P = R_packet_form(mu), nf = #lists
+	 then neg = any(for c@nu in P do c != 1 od), pos = any(for c@nu in P do c = 1 od)
+	 in for c@nu in P
+	    do let j = Ks.match(nu)
+	       in assert(j = #fam, "K-type in two R-packets");
+	       	  fam #:= if pos and neg and c != 1 then nf+1 else nf fi
+	    od;
+	    for :if pos and neg then 2 else 1 fi do lists #:= ([(KGBElt,ratvec)]: []); hts #:= height(mu) od
+    then () = for x in KGB(G)
+    	      do for lambda in FPP_lambdas(x)
+	      	 do let p = parameter(x,lambda,0*lambda)
+		    in if wanted(height(p))
+		       then let mu = LKTs(p)[0]
+		       	    then () = if Ks.lookup(mu) < 0 then add(mu) fi
+			    in lists[fam[Ks.lookup(mu)]] #:= (x,lambda)
+		       fi
+		 od
+	      od
+    in for j in sort_by((int j) int: -hts[j])(for j:#lists do j od) do if #lists[j] > 0 then [lists[j]] else [] fi od.##
+
+set xlams_LKT(RealForm G) = [[(KGBElt,ratvec)]]: xlams_LKT(G, (int h) bool: true)
+
 set singular_imaginary(KGBElt x, ratvec lambda) = [vec]:
    let G = x.real_form
    in for alpha in simple_imaginary_roots(x)

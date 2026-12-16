@@ -2041,6 +2041,9 @@ set FPP_unitary_hash_steve(RealForm G, (Param->bool) fancy_tester) = void:
     fi
 
 
+{if true, report each new height(x,lambda) in FPP_unitary_hash_bottom_layer([(x,lambda)])}
+set every_height_flag = false
+
 set FPP_unitary_hash_bottom_layer([(KGBElt,ratvec)] xlambdas, Param_hash UhashG, (Param->bool)
 fancy_tester) = void:
     if #xlambdas = 0 then return () fi;
@@ -2082,13 +2085,10 @@ fancy_tester) = void:
 	      fi
     then xnums = for (x,) in xlambdas do let (,m) = %x in m od
     {then lambdas = for (,lambda) in xlambdas do lambda od}
-    then LPmss = for (x,lambda) in xlambdas_sc
-    	       	 do if FPP_def_flag
-		    then deform_trim(LPm_table.LPm_entry(Gsc,x.involution,
-		    	 ratvec_as_vec(lambda+x.involution*lambda)),x,lambda)
-		    else LPm_table.LPm_entry(Gsc,x.involution, ratvec_as_vec(lambda+x.involution*lambda))
-		    fi
-		 od
+    {computed when (x,lambda) is reached: a list for all of G at once would be too big}
+    then LPms = (KGBElt x, ratvec lambda) Lvd_Perm2:
+    	 let LP = LPm_table.LPm_entry(Gsc,x.involution, ratvec_as_vec(lambda+x.involution*lambda))
+	 in if FPP_def_flag then deform_trim(LP,x,lambda) else LP fi
     then old_face_verbose = face_verbose, old_time_verbose = time_verbose,
     	 old_test_verbose = test_verbose, old_test_slightly_verbose = test_slightly_verbose
     then () = face_verbose:=false; time_verbose:=false; test_verbose:=false; test_slightly_verbose:=false
@@ -2128,9 +2128,19 @@ fancy_tester) = void:
 	      then face_verbose := old_face_verbose; time_verbose := old_time_verbose;
     	 	   test_verbose := old_test_verbose; test_slightly_verbose := old_test_slightly_verbose
 	       fi
+    then current_ht = int: -1
     then () = for (x,lambda)@k in xlambdas
     	      do {xlambdas}
 	      let (x_sc,lambda_sc) = xlambdas_sc[k]
+	      then () = if every_height_flag
+	      	      	then let ht = height(parameter(x,lambda,0*lambda))
+			     in if ht != current_ht
+			     	then current_ht := ht;
+				     prints("     start height ",ht," at (x,lambda) #",k," of ",#xlambdas,
+				     	    ", Uhash.size() = ",UhashG.size(),", runtime = ",
+					    print_time_string(elapsed_ms()-start))
+				fi
+			fi
 	      in
 	        predictor_flag:= x_sc.number > adjust_frac_for(Gsc)*KGB_size(Gsc);
 		test_next(x_sc);
@@ -2148,30 +2158,13 @@ fancy_tester) = void:
 		      fi
 		 else let xtwists = isotwistKGBs(x_sc), twists = all_lambda_differential_0(x_sc)
 		      then tw = first(for y_sc in xtwists[1:] do is_finished(y_sc, lambda_sc) od)
-		      then twnum = if tw.>=
-		     	  	   then last(for (y_sc,tau_sc) in xlambdas_sc[k:]
-				       	    do y_sc=xtwists[tw+1] and tau_sc = lambda_sc
-					    od)
-				    else -1
-				    fi
-		      then () = if twnum.>=
-		     	       	then uparams +:= answerCards[twnum] - answerCards[k];
-		     	       	     answerCards[k]:= answerCards[twnum];
-			       	{too low if xtwist wasn't calculated here}
-			       	    if Uparamhash_flag
-	    	 	       	    then for p in Uparamhash_at_x(xtwists[tw+1])
-	              	       	    	 do if p.x = xtwists[tw+1] and p.lambda = lambda
-		      	     	       	    then Uparamhash.match(parameter(x,lambda,p.nu))
-		    	 	       	    fi
-		      	     	    	 od
-			       	     fi
-			  	 fi
 		      then () = if tw.>=
 		     	       	then for psc in Uhash_at_x(xtwists[tw+1])
-			       	     do if psc.x = xtwists[tw+1] and psc.lambda = lambda
-				       	then Uhash.match(parameter(x,lambda,psc.nu))
+			       	     do if psc.lambda = lambda_sc
+				       	then Uhash.match(parameter(x_sc,lambda_sc,psc.nu)); answerCards[k] +:= 1
 				       	fi
 				     od;
+				     uparams +:= answerCards[k];
 				     {if disconn_flag
 				     then for psc in Uhash.list()[CUH:]
 				     	  do for p in sc_descends(psc, G, M)
@@ -2203,6 +2196,11 @@ fancy_tester) = void:
 				     tw:=0;
 				     finish_g(x_sc,lambda_sc); finish_g(x,lambda)
 			         fi
+		      then () = if disconn_flag and tw.>= {twist or contragredient: descend to G}
+		      	      	then for psc in Uhash.list()[CUH:]
+				     do for p in sc_descends(psc, G, M) do UhashG.match(p) od
+				     od
+				fi
 	      	     in if tw.< {still have work to do close 1836; here 1908}
 		     	then FPP_def_adjust(x_sc);
 			     let revert_steve_flag = revert_steve_flag(x_sc,lambda_sc)
@@ -2224,8 +2222,8 @@ fancy_tester) = void:
 				   {startUparamhash = Uparamhash.size(),} 
 		 		 then (Lvd, Perm2) =
 				      if global_step_flag
-		      		      then slice_Lvd_Perm2(LPmss[k],Gsc,global_a,global_A)
-		      		      else LPmss[k]
+		      		      then slice_Lvd_Perm2(LPms(x_sc,lambda_sc),Gsc,global_a,global_A)
+		      		      else LPms(x_sc,lambda_sc)
 		      		      fi {already lives on Gsc}
 		 		 then () = if every_lambda_flag and FPP_report_flag
       	      	   	      then prints("     start #", k, " = (",x,",",lambda,"), Uhash.size() = ",
@@ -2278,6 +2276,7 @@ fancy_tester) = void:
 				       	    	LF, pol_hash, Uhash, fancy_tester)
 				       fi
 			 then () = finish_g(x_sc,lambda_sc)
+			 then () = if def_cache_clear_lambda_flag then def_cache_clear_all() fi
 			 then () = if disconn_flag
 			      	   then for psc in Uhash.list()[CUH:]
 				   	do for p in sc_descends(psc, G, M)
@@ -2797,8 +2796,29 @@ this for a long time, leading to wrong answers for PSU(2,2).}
 set FPP_unitary_hash_bottom_layer([KGBElt] xs, (Param->bool) fancy_tester) = void:
     FPP_unitary_hash_bottom_layer(xs, big_unitary_hash.uhash(xs[0].real_form),fancy_tester)
 
+{if true, FPP_unitary_hash_bottom_layer(G) goes by LKTs instead of by x: one family of (x,lambda)
+ after another, families by decreasing height (see xlams_LKT in R_packets.at). Deformation and
+ composition series at (x,lambda) need only greater heights, or smaller x in the same family.}
+set LKT_flag = false
+
+{finish marks only (x,lambda); mark x when all its lambdas are done}
+set finishx_if_done([KGBElt] xs) = void:
+    for x in xs
+    do if twist(x) != x or
+       	  big_unitary_hash.xl_known(x.real_form)[x.number] + 1 = to_bitset([#FPP_lambdas(x)])
+       then big_unitary_hash.finishx(x)
+       fi
+    od
+
+{do the (x,lambda) whose height is wanted, by LKTs}
+set FPP_unitary_hash_bottom_layer_LKT(RealForm G, (int->bool) wanted, (Param->bool) fancy_tester) = void:
+    let xls = xlams_LKT(G,wanted).##
+    in if #xls > 0 then FPP_unitary_hash_bottom_layer(xls, fancy_tester); finishx_if_done(KGB(G)) fi
+
 set FPP_unitary_hash_bottom_layer(RealForm G, (Param->bool) fancy_tester) = void:
-    if is_simpleRF(G) then FPP_unitary_hash_bottom_layer(KGB(G), fancy_tester)
+    if is_simpleRF(G) and LKT_flag
+    then FPP_unitary_hash_bottom_layer_LKT(G, (int h) bool: true, fancy_tester)
+    elif is_simpleRF(G) then FPP_unitary_hash_bottom_layer(KGB(G), fancy_tester)
     else FPP_unitary_hash_reductive(G, (RealForm S) void: FPP_unitary_hash_bottom_layer(KGB(S), fancy_tester))
     fi
 
@@ -3096,3 +3116,9 @@ set FPP_flags() = void:
     then prints("     false means allow (x,lambda) where invt form is INDEF on LKTs.")
     fi
 
+{only the (x,lambda) with height in the list heights, by LKTs (whatever LKT_flag is). To use what is
+ known at greater heights, do those first, or preload them.}
+set FPP_unitary_hash_bottom_layer(RealForm G, [int] heights) = void:
+    assert(is_simpleRF(G), "height list is only for simple G");
+    FPP_unitary_hash_bottom_layer_LKT(G, (int h) bool: any(for k in heights do k=h od),
+    	if recursive_tester_flag then MyFancyTester@Param else is_unitary_hash_big_SIMPLE@Param fi)
