@@ -73,13 +73,17 @@ set xlams_LKT(RealForm G, (int->bool) wanted) = [[(KGBElt,ratvec)]]:
 	       	  fam #:= if pos and neg and c != 1 then nf+1 else nf fi
 	    od;
 	    for :if pos and neg then 2 else 1 fi do lists #:= ([(KGBElt,ratvec)]: []); hts #:= height(mu) od
+    then family = (KType mu) int: if Ks.lookup(mu) < 0 then add(mu) fi; fam[Ks.lookup(mu)]
+    {in equal rank, is_pos_on_LKTs(p) iff all LKTs of p are in one family: a lookup instead of a form}
+    then by_family = FPP_lambdas_short_flag and G.distinguished_involution = id_mat(G.rank)
     then () = for x in KGB(G)
-    	      do for lambda in FPP_lambdas(x)
+    	      do for lambda in if by_family then FPP_lambdas_full(x) else FPP_lambdas(x) fi
 	      	 do let p = parameter(x,lambda,0*lambda)
 		    in if wanted(height(p))
-		       then let mu = LKTs(p)[0]
-		       	    then () = if Ks.lookup(mu) < 0 then add(mu) fi
-			    in lists[fam[Ks.lookup(mu)]] #:= (x,lambda)
+		       then let mus = LKTs(p) then k = family(mus[0])
+			    in if not by_family or all(for mu in mus do family(mu) = k od)
+			       then lists[k] #:= (x,lambda)
+			       fi
 		       fi
 		 od
 	      od

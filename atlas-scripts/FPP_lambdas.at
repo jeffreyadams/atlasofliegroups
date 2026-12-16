@@ -29,6 +29,57 @@ set solve(vec b, mat M, mat C, [int] s) = Maybe<vec>:
     ; some(C[:k]*sol)
 )
 
+{A vertex v is used by cands_hash for theta iff (1+theta)v = (1+theta)lambda for some lambda in X^*+rho:
+ iff v - rho is in X^* + (-1 eigenspace of theta). This depends only on the class of v mod X^*; and if s is
+ a simple reflection, v is used for theta iff sv is used for s*theta*s (since s*rho - rho is in X^*). So all
+ classes are tested only for theta0 with no complex descents; the classes for w*theta0*w^{-1} are w*(those
+ for theta0). This needs the set of classes to be W-stable. It is if G is simply connected of equal rank
+ (weight lattice translates of the FPP cover everything); otherwise that is checked, and if it fails (folded
+ vertices in unequal rank) each theta is tested by itself. For E8: 610995 vertices, 157200 classes, usually < 6000 of them used.}
+set make_used_vertices(InnerClass ic) = (mat -> [int]): {theta -> increasing list of indices in FPP_vertices(ic)}
+    let rd = ic.root_datum, verts = FPP_vertices(ic), simples = ic.root_datum.simple_roots
+    then mod_X = (ratvec v) ratvec: (v.numer % v.denom)/v.denom
+    then classes = make_ratvec_hash(), members = [[int]]: [] {members[c] = indices of vertices in class c}
+    then () = for v@j in verts
+    	      do let c = classes.match(mod_X(v))
+	      	 in if c = #members then members #:= [j] else members[c] #:= j fi
+	      od
+    then stable = (ic.distinguished_involution = id_mat(rd.rank) and is_simply_connected(rd)) or
+    	 all(for i:rd.semisimple_rank
+	     do let s = reflection(rd,i) in all(for v in classes.list() do classes.lookup(mod_X(s*v)) >= 0 od) od)
+    then reps = classes.list(), theta0s = make_mat_hash(), used = [[int]]: []
+    then used_classes = (mat theta0) [int]:
+    	 let k = theta0s.lookup(theta0)
+	 in if k >= 0 then used[k]
+	    else let th1 = 1+theta0
+	    	 then shift = (-th1*ic.rho).numer
+		 then list = [int]:
+		      for v@c in reps
+	    	      do let w = th1*v
+		      	 in if w.denom = 1 and can(vec_solve(th1, w.numer + shift)) then [c] else [] fi
+		      od.##
+		 in theta0s.match(theta0); used #:= list; list
+	    fi
+    in (mat theta) [int]:
+       let w = id_mat(rd.rank), more = stable {initial theta = w*theta*w^{-1}}
+       in while more
+	  do more := false;
+	     for i:rd.semisimple_rank
+	     do let a = simples[i] then b = theta*a
+	      	in if b != a and b != -a and is_negative_root(rd,b)
+		   then let s = reflection(rd,i) in theta := s*theta*s; w := w*s; more := true
+		   fi
+	     od
+	  od;
+       sort(for c in used_classes(theta) do members[classes.lookup(mod_X(w*reps[c]))] od.##)
+
+set used_vertices = (InnerClass, mat -> [int]):
+    let ics = make_InnerClass_hash(), fs = [(mat->[int])]: []
+    in (InnerClass ic, mat theta) [int]:
+       let i = ics.lookup(ic)
+       in if i < 0 then let f = make_used_vertices(ic) in i := ics.match(ic); fs #:= f fi;
+       	  fs[i](theta)
+
 {these are the possible lambda+theta*lambda for x.involution = theta. First
 vec_hash will be filled with candidate lamthlam (for which a lambda in X* + rho exists).
 For each lamthlam there is a Perm2 in the second list.}
@@ -37,19 +88,16 @@ set cands_hash(InnerClass ic, mat theta, vec_hash lamthlam_hash) =
 (   let th1 = 1+theta, verts = FPP_vertices(ic), FEs = FPP_flippable_edges(ic),
 	Perm2s = [PermOrderTwo]: [], empty = [(int,int)]: []
     then shift = (-th1*ic.rho).numer
- in for v@j in verts
-    do let w = th1*v
-       in if w.denom = 1 and can(vec_solve(th1, w.numer + shift))
-	  then let M = lamthlam_hash.size()
-	  then m = lamthlam_hash.match(w.numer)
-	  in if m = M
-	     then Perm2s #:= (vec: [j],empty)
-	     else let Perm2sm = Perm2s[m]
-	     in Perm2sm.fixed #:= j
-	     ; Perm2s[m] := Perm2sm
-	     fi
+ in for j in used_vertices(ic,theta)
+    do let w = (th1*verts[j]).numer, M = lamthlam_hash.size()
+       then m = lamthlam_hash.match(w)
+       in if m = M
+	  then Perm2s #:= (vec: [j],empty)
+	  else let Perm2sm = Perm2s[m]
+	       in Perm2sm.fixed #:= j
+	       ; Perm2s[m] := Perm2sm
 	  fi
-     od
+    od
 ;    for pair in FEs
      do  let a = verts[pair[0]], b = verts[pair[1]]
 	 then w = a+theta*b
