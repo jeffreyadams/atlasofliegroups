@@ -493,8 +493,8 @@ set isotwistKGBs(KGBElt x) = [KGBElt]:
     let G = x.real_form, theta = x.involution, tf = x.torus_factor, rd = x.root_datum
     {then p = parameter(x,G.rho, G.rho)
     then dp = p.dual}
-    then twists = all_even_lambda_differential_0(rd.dual, -theta.^), X = KGB(G)
-    in for tau in twists do X[KGB_elt(rd, theta, tf + tau).number] od
+    then twists = all_even_lambda_differential_0(rd.dual, -theta.^)
+    in for tau in twists do KGB(G, KGB_elt(rd, theta, tf + tau).number) od
 
 
 set spherical_xs(RealForm G) = [KGBElt]:
