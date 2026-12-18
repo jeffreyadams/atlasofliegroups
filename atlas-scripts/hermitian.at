@@ -683,11 +683,16 @@ set make_deformation_hash_time () = deformation_hash_time:
   then time_list = vec:[]
   {us_list[j]: the time of a completed full_deform of parameter #j in microseconds (elapsed_us),
    -1 if not recorded; may be shorter than time_list (missing entries are -1).  Used by
-   u_predictor, whose first samples in E6_s/E8_s mostly take 0 ms (Nov 25 2026).}
+   u_predictor, whose first samples in E6_s/E8_s mostly take 0 ms (Nov 25 2026).
+   A vec entry must be < 2^31 (about 36 minutes in us): longer times are not stored, and
+   time_lookup_us falls back to 1000*time_list[j] (a full_deform of x=318514 in E8_s aborted
+   its task with "Integer value too big for conversion", Dec 17 2026).}
   then us_list = vec:[]
   then record_us(int i, int us) = void:
-       if #us_list <= i then us_list := us_list ## (vec: for :i+1-#us_list do -1 od) fi;
-       us_list[i] := us
+       if us < 2^31
+       then if #us_list <= i then us_list := us_list ## (vec: for :i+1-#us_list do -1 od) fi;
+       	    us_list[i] := us
+       fi
   then dummy = maybe_KTP: (1*LKT(U(0,0).trivial)).done
   then FD = 1*LKT(GL(1,R).trivial)
   then mFD = FD.done
