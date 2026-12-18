@@ -141,11 +141,41 @@ set c_form_irreducible_to_ht_verbose (Param p,int HT) = KTypePol:
 set frontier_to_ht_flag = true
 set frontier_to_ht_count = 0
 
+{frontier_frac (Dec 2026): the frontier first gets frontier_head_ms; most calls finish within it
+ (E7_s [17000:17100]: 673 of 680).  Otherwise it gets frontier_frac times the stock route's predicted
+ time (u_predictor_to_ht_raw, about 4-8 ms to compute, hence the head start), and if it times out
+ again the stock route runs.  KL columns and walls finished by an interrupted frontier are kept.
+ E8_s x=318227 (E8-integral, jagged stock route 3 s): the frontier's first wall filled KL for
+ minutes (18 GB).  frontier_to_ht_head/_done/_fallback count the outcomes.}
+set frontier_frac = rat: 1
+set frontier_head_ms = 10
+set frontier_to_ht_head = 0
+set frontier_to_ht_done = 0
+set frontier_to_ht_fallback = 0
+{the frontier on the oriented KL sum P of p; limit is the caller's remaining time (-1: none)}
+set frontier_try (Param p,ParamPol P,int HT,int limit) = maybe_KTP:
+    let start = elapsed_ms()
+    then left(int b) = int: max(1,if limit < 0 then b else min(b,limit-(elapsed_ms()-start)) fi)
+    in case phase2_scalar_deform_to_ht(P,HT,left(frontier_head_ms))
+       | done(F): frontier_to_ht_head +:= 1; F.done
+       | timed_out():
+       	 let b = ceil(frontier_frac*u_predictor_to_ht_raw
+	     	       (p,HT,ceil(uIBT_HT_factor*interrupt_base_time))) - (elapsed_ms()-start)
+	 in if b <= 0 or (limit >= 0 and elapsed_ms()-start >= limit)
+	    then frontier_to_ht_fallback +:= 1; timed_out()
+	    else case phase2_scalar_deform_to_ht(P,HT,left(b))
+	    	 | done(F): frontier_to_ht_done +:= 1; F.done
+		 | timed_out(): frontier_to_ht_fallback +:= 1; timed_out()
+		 esac
+	    fi
+       esac
+
 set c_form_irreducible_to_ht (Param p,int HT) = KTypePol:
   if is_unitary_verbose then return c_form_irreducible_to_ht_verbose(p,HT) fi;
+  let P = oriented_KL_sum_to_ht(HT)(p) in
   if frontier_to_ht_flag and HT >= 0 and frontier_ok(p)
   then frontier_to_ht_count +:= 1;
-       let (F,) = phase2_scalar_deform_to_ht(oriented_KL_sum_to_ht(HT)(p),HT) in return F
+       case frontier_try(p,P,HT,-1) | done(F): return F | timed_out(): () esac
   fi;
   {if p = p1
   then prints("starting CFTH to ",HT);
@@ -154,8 +184,8 @@ set c_form_irreducible_to_ht (Param p,int HT) = KTypePol:
        in prints("full_deform_to_ht_MvL_base(p2,HT) took ",print_time_string(elapsed_ms() - START))
   fi;}
   if back_form_ht_flag
-  then back_map(c_form_std_to_ht(HT), oriented_KL_sum_to_ht(HT)(p) )
-  else chat_map(c_form_std_to_ht(HT), oriented_KL_sum_to_ht(HT)(p), HT)
+  then back_map(c_form_std_to_ht(HT), P)
+  else chat_map(c_form_std_to_ht(HT), P, HT)
   fi {next if p = p1 then prints("ending CFTH to ",HT,", after ",
 	    print_time_string(elapsed_ms() - START)) fi}
 
@@ -165,20 +195,21 @@ set c_form_irreducible_to_ht (Param p,int HT) = KTypePol:
  race's to_ht budget could be overrun by a factor up to the number of terms}
 set c_form_irreducible_to_ht (Param p,int HT, int time) = maybe_KTP:
   if HT < 0 then return c_form_irreducible(p, time) fi;
+  let expiration = elapsed_ms() + time
+  then P = oriented_KL_sum_to_ht(HT)(p) in
   if frontier_to_ht_flag and frontier_ok(p)
   then frontier_to_ht_count +:= 1;
-       let expiration = elapsed_ms() + time
-       then P = oriented_KL_sum_to_ht(HT)(p)
-       in return phase2_scalar_deform_to_ht(P,HT,max(expiration - elapsed_ms(),1))
+       case frontier_try(p,P,HT,max(expiration - elapsed_ms(),1))
+       | done(F): return F.done | timed_out(): ()
+       esac
   fi;
-  let expiration = elapsed_ms() + time
-  then f = (Param q) maybe_KTP:
+  let f = (Param q) maybe_KTP:
        if expiration - elapsed_ms() < 0 then timed_out()
        else full_deform_to_ht{height_MvL_base}(q, HT, max(expiration - elapsed_ms(),1))
        fi
   in if back_form_ht_flag
-     then back_map(f, oriented_KL_sum_to_ht(HT)(p) )
-     else chat_map(f, oriented_KL_sum_to_ht(HT)(p), HT)
+     then back_map(f, P)
+     else chat_map(f, P, HT)
      fi
 
 { utility: compute fixed and unfixed contributions to c-form on irreducible(p)
