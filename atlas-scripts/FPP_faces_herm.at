@@ -1124,8 +1124,7 @@ set make_big_unitary_hash() = big_unitary_hash_table:
     begin
      if not my_formula_flag then return K_type_formula(mu) fi;
      let (rfnum,,m) = add_K_type_formula(mu)
-     in K_type_pol_hashes[rfnum].index(m)
-     {regroup(mu.real_form, K_type_pol_hashes[rfnum].index(m))}
+     in regroup(mu.real_form, K_type_pol_hashes[rfnum].index(m))
     end
     , (KTypePol -> KTypePol): {mult_K_type_formula} (KTypePol pol) KTypePol:
     begin
@@ -1142,8 +1141,7 @@ set make_big_unitary_hash() = big_unitary_hash_table:
     begin
       if not my_formula_flag then return K_type_formula(mu,D) fi;
       let (rfnum,,m) = add_K_type_formula_to_ht(mu,D)
-      in to_ht(K_type_pol_hashes[rfnum].index(m), D)
-      {regroup(mu.real_form, to_ht(K_type_pol_hashes[rfnum].index(m), D))}
+      in regroup(mu.real_form, to_ht(K_type_pol_hashes[rfnum].index(m), D))
     end
     , ((KType, int) -> KTypePol): {branch_entry} (KType mu, int D) KTypePol:
      begin
@@ -1151,8 +1149,7 @@ set make_big_unitary_hash() = big_unitary_hash_table:
 			       then add_K_type_my_branch(mu,D)
 			       else add_K_type_branch(mu,D)
 			       fi
-	in to_ht(K_type_pol_hashes[rf].index(m), D)
-	{regroup(mu.real_form, to_ht(K_type_pol_hashes[rf].index(m), D))}
+	in regroup(mu.real_form, to_ht(K_type_pol_hashes[rf].index(m), D))
      end
 
     , ((KTypePol, int) -> KTypePol): {branch} (KTypePol pol, int D) KTypePol:
@@ -1163,20 +1160,13 @@ set make_big_unitary_hash() = big_unitary_hash_table:
       then terms = [(Split, KType)]: for c@mu in to_ht(pol,D)
 				    do (c,mu)
 				    od
-      in to_ht(sum(rf, for (c,mu) in terms
+      in regroup(G, to_ht(sum(rf, for (c,mu) in terms
 				   do let (,,m) = if my_branch_flag
 						    then add_K_type_my_branch(mu,D)
 						    else add_K_type_branch(mu,D)
 						    fi
 				      in c*K_type_pol_hashes[rfnum].index(m)
-				   od) , D)
-      {regroup(G, to_ht(sum(rf, for (c,mu) in terms
-				   do let (,,m) = if my_branch_flag
-						    then add_K_type_my_branch(mu,D)
-						    else add_K_type_branch(mu,D)
-						    fi
-				      in c*K_type_pol_hashes[rfnum].index(m)
-				   od) , D))}
+				   od) , D))
       {for the next one assume my_branch; there is a built in interruptible}
     , ((KTypePol, int, int) -> maybe_KTP): {branch_interrupt} (KTypePol pol, int D, int time) maybe_KTP:
       let G = pol.real_form
@@ -1192,8 +1182,7 @@ set make_big_unitary_hash() = big_unitary_hash_table:
 		   let (,,m) = add_K_type_my_branch(mu,D)
 		   in ans +:= c*K_type_pol_hashes[rfnum].index(m)
 		od
-      in done(to_ht(ans, D))
-      {done(regroup(G, to_ht(ans, D)))}
+      in done(regroup(G, to_ht(ans, D)))
     , (KTypePol -> int): {KTypePol_lookup} (KTypePol pol) int:
       let G = pol.real_form
       then rfnum = add_real_form(G)
