@@ -86,7 +86,9 @@ for list in lists do ktypes##:=list od;unique(ktypes)
 set starting_set_of_K_types(KType mu,Parabolic P,int N)=
 let
 weights=sums_nci_nilrad_roots_restricted_to_H_theta(P) then
-K_types=monomials(mu+add_weights(mu,weights)) in
+L=mu.real_form then
+K_types= ##for t in monomials(branch_std(parameter(mu),N))
+           do let (x,lr)=%t in ##for H in weights(x) do monomials(null_K_module(L)+K_type(x,lr+H)) od od in
 {prints(params);}
 union(for p in mu#K_types do
  for q in monomials(branch_std(p,N)) do LKT(q) od
