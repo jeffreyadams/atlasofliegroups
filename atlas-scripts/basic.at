@@ -1586,7 +1586,9 @@ set (highest_root_indices,highest_coroot_indices) =
 	 for i: ssr downto -ssr
 	 do let t=bottom_f(rd,i) in t[locate_sorted(t,0):].to_bitset
 	 od
-      in for i in tops.bitwise_intersection.set_bit_positions
+      { a torus (ssr=0) has no simple roots: |tops| is empty, and its intersection
+        would be -1 (all bits); there are no highest roots, so use the empty bitset 0 }
+      in for i in (if ssr=0 then 0 else tops.bitwise_intersection fi).set_bit_positions
 	 do let re = root_expression(rd,i) { of size |ssr| }
 	    then f=factor_of[first(ssr,(int k):re[k].>)]
 	 in assert(@:for v@j in re do =v or factor_of[j]=f od.all)
