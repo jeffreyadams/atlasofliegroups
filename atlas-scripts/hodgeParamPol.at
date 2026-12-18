@@ -180,7 +180,7 @@ set Hodge_K_type_pol (KType mu) = HodgeKTypePol: poly_1*mu
 set *(Split c,HodgeKTypePol KP) = HodgeKTypePol: for P in KP do c*P od
 
 set *(i_poly f,HodgeKTypePol KP) = HodgeKTypePol:
-   let acc = for :#KP+degree(f) do null_K_module(KP.real_form) od
+   let acc = for :max(#KP+#f-1,0) do null_K_module(KP.real_form) od {#f-1, not degree(f): f may have trailing zeros}
 in for c@i in f do for P@j in KP do acc[i+j]+:=c*P od od; acc
 
 set coefficient(HodgeKTypePol KP,KType p) = i_poly:
