@@ -119,7 +119,7 @@ set rearrange(HodgeKTypePol pols) = [(i_poly,KType)]:
  [P_0,P_1,..,P_n]
 }
 set dearrange([vec,Param] f, RealForm G) = hodgeParamPol:
-   let m = for (v,) in f do #v od.max
+   let m = (0 # for (v,) in f do #v od).max {0 # : f may be empty}
    , sub(vec v,int i) = int: if i<#v then v[i] else 0 fi
 in for i:m
    do ParamPol: G.null_module + for (v,p) in f do (sub(v,i),p) od
