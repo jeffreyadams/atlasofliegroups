@@ -7121,7 +7121,10 @@ of the given parameter. Only the first call for a block family builds the
 block; later calls are cheap. The function |full_block_below_size| returns the
 size of the Bruhat interval below the parameter in that block (the elements
 over which |KL_sum_at_s| fills KL polynomials, non-final ones included), and
-the number of those elements that are final at the infinitesimal character.
+the number of those elements that are final at the infinitesimal character. The
+function |full_block_below_to_ht| lists the final elements of that interval
+of height at most a given bound: a superset of the terms of
+|KL_sum_at_s_to_height|, found without computing any KL polynomial.
 
 @< Local function def...@>=
 void full_block_size_index_wrapper(eval_level l)
@@ -7177,6 +7180,34 @@ void full_block_below_size_wrapper(eval_level l)
   push_value(std::make_shared<int_value>(finals));
   if (l==eval_level::single_value)
     wrap_tuple<2>();
+}
+@)
+void full_block_below_to_ht_wrapper(eval_level l)
+{ int HT = get<int_value>()->int_val();
+  own_module_parameter p = get_own<module_parameter_value>();
+  test_standard(*p,"Cannot generate block");
+  if (l==eval_level::no_value)
+    return;
+  const auto& rc = p->rc();
+  BlockElt start; repr::block_modifier bm;
+  auto& block = p->rt().lookup_full_block(p->val,start,bm);
+  const auto& gamma = p->val.gamma();
+  unsigned long n=start+1;
+  BitMap below(n);
+  below.insert(start);
+  while (below.back_up(n)) // compute downward closure
+    for (BlockElt y : block.bruhatOrder().hasse(n))
+      below.insert(y);
+  const RankFlags singular = block.singular(bm,gamma);
+  own_row param_list = std::make_shared<row_value>(0);
+  for (auto z : below)
+    if (block.survives(z,singular))
+    { StandardRepr sr = rc.sr(block.representative(z),bm,gamma);
+      if (sr.height()<=HT)
+        param_list->val.push_back @|
+          (std::make_shared<module_parameter_value>(p->rf,std::move(sr)));
+    }
+  push_value(std::move(param_list));
 }
 
 @ There are also functions that compute just a partial block. We generate
@@ -7934,6 +7965,8 @@ install_function(full_block_height_wrapper,@|"full_block_height"
                 ,"(Param,int->int)");
 install_function(full_block_below_size_wrapper,@|"full_block_below_size"
                 ,"(Param->int,int)");
+install_function(full_block_below_to_ht_wrapper,@|"full_block_below_to_ht"
+                ,"(Param,int->[Param])");
 install_function(partial_common_block_wrapper,@|"partial_block"
                 ,"(Param->[Param])");
 install_function(param_length_wrapper,@|"length","(Param->int)");
