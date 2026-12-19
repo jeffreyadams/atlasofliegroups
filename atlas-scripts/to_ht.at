@@ -141,14 +141,18 @@ set c_form_irreducible_to_ht_verbose (Param p,int HT) = KTypePol:
 set frontier_to_ht_flag = true
 set frontier_to_ht_count = 0
 
-{frontier_frac (Dec 2026): the frontier first gets frontier_head_ms; most calls finish within it
- (E7_s [17000:17100]: 673 of 680).  Otherwise it gets frontier_frac times the stock route's predicted
- time (u_predictor_to_ht_raw, about 4-8 ms to compute, hence the head start), and if it times out
- again the stock route runs.  KL columns and walls finished by an interrupted frontier are kept.
- E8_s x=318227 (E8-integral, jagged stock route 3 s): the frontier's first wall filled KL for
- minutes (18 GB).  frontier_to_ht_head/_done/_fallback count the outcomes.}
+{frontier_frac (Dec 2026): the frontier first gets frontier_head_mult*interrupt_base_time; most
+ calls finish within it.  Otherwise it gets frontier_frac times the stock route's predicted time
+ (u_predictor_to_ht_raw), and if it times out again the stock route runs.  KL columns and walls
+ finished by an interrupted frontier are kept.  E8_s x=318227 (E8-integral, jagged stock route 3 s):
+ the frontier's first wall filled KL for minutes (18 GB); now height 58 takes 15.7 s.
+ A timed call whose limit is used up by the head start returns before predicting.  Head start 10 ms
+ instead: E7_s x_open (warm) 499 s vs 483 s, from about 1050 extra predictions (~13 ms each) on
+ calls the frontier finishes anyway, and in races the lost head start pushed borderline tests over
+ budget (full E7_s: 1300 interrupted to_ht tests instead of 44).
+ frontier_to_ht_head/_done/_fallback count the outcomes.}
 set frontier_frac = rat: 1
-set frontier_head_ms = 10
+set frontier_head_mult = rat: 16 {10 ms until Dec 19 2026}
 set frontier_to_ht_head = 0
 set frontier_to_ht_done = 0
 set frontier_to_ht_fallback = 0
@@ -156,18 +160,21 @@ set frontier_to_ht_fallback = 0
 set frontier_try (Param p,ParamPol P,int HT,int limit) = maybe_KTP:
     let start = elapsed_ms()
     then left(int b) = int: max(1,if limit < 0 then b else min(b,limit-(elapsed_ms()-start)) fi)
-    in case phase2_scalar_deform_to_ht(P,HT,left(frontier_head_ms))
+    in case phase2_scalar_deform_to_ht(P,HT,left(ceil(frontier_head_mult*interrupt_base_time)))
        | done(F): frontier_to_ht_head +:= 1; F.done
        | timed_out():
-       	 let b = ceil(frontier_frac*u_predictor_to_ht_raw
-	     	       (p,HT,ceil(uIBT_HT_factor*interrupt_base_time))) - (elapsed_ms()-start)
-	 in if b <= 0 or (limit >= 0 and elapsed_ms()-start >= limit)
-	    then frontier_to_ht_fallback +:= 1; timed_out()
-	    else case phase2_scalar_deform_to_ht(P,HT,left(b))
-	    	 | done(F): frontier_to_ht_done +:= 1; F.done
-		 | timed_out(): frontier_to_ht_fallback +:= 1; timed_out()
-		 esac
-	    fi
+         if limit >= 0 and elapsed_ms()-start >= limit
+         then frontier_to_ht_fallback +:= 1; timed_out()
+         else let b = ceil(frontier_frac*u_predictor_to_ht_raw
+                           (p,HT,ceil(uIBT_HT_factor*interrupt_base_time))) - (elapsed_ms()-start)
+              in if b <= 0
+                 then frontier_to_ht_fallback +:= 1; timed_out()
+                 else case phase2_scalar_deform_to_ht(P,HT,left(b))
+                      | done(F): frontier_to_ht_done +:= 1; F.done
+                      | timed_out(): frontier_to_ht_fallback +:= 1; timed_out()
+                      esac
+                 fi
+         fi
        esac
 
 set c_form_irreducible_to_ht (Param p,int HT) = KTypePol:
