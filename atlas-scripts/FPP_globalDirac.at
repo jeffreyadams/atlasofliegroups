@@ -376,25 +376,6 @@ set test_next(KGBElt x) = void:
     else next_heightC_flag:=false
     fi
 
-{nonfinal gate: skip (x,lambda) when some simple coroot vanishing on all of Lvd.list is a
- complex descent for x or real with av*lambda even (parity): then every parameter on the hull is non-final.}
-set nonfinal_gate_flag = true
-set nonfinal_gate_count = 0
-set nonfinal_gate_verts = 0
-set nonfinal_gate_time = 0
-set all_nonfinal(KGBElt x, ratvec lambda, LocalVertexData Lvd) = bool:
-  let rd = x.root_datum, L = Lvd.list in
-  for s:rd.semisimple_rank
-  do let st = status(s,x) then av = simple_coroots(rd)[s] in
-     if (st = 0 or (st = 2 and (av*lambda).numer % 2 = 0)) and none(for v in L do av*v != 0 od)
-     then return true fi
-  od; false
-set nonfinal_gate(KGBElt x_sc, ratvec lambda_sc, LocalVertexData Lvd, KGBElt x, ratvec lambda) = bool:
-  if not nonfinal_gate_flag then return false fi;
-  let t = elapsed_ms() then b = all_nonfinal(x_sc, lambda_sc, Lvd) in
-  nonfinal_gate_time +:= elapsed_ms() - t;
-  if b then nonfinal_gate_count +:= 1; nonfinal_gate_verts +:= #Lvd.list; finish(x,lambda) fi; b
-
 set test_no_unitary(KGBElt x, ratvec lambda, LocalVertexData Lvd) = bool:
     if twist(x) != x
     then finish(x,lambda);

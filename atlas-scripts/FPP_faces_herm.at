@@ -1856,6 +1856,110 @@ set finish(KGBElt x) = void:
     then M = (to_bitset([m]) - 1)
     in} big_unitary_hash.finishx(x)
 
+{nonfinal gate: skip (x,lambda) when some simple coroot vanishing on all of Lvd.list is a
+ complex descent for x or real with av*lambda even (parity): then every parameter on the hull is non-final.}
+set nonfinal_gate_flag = true
+set nonfinal_gate_count = 0
+set nonfinal_gate_verts = 0
+set nonfinal_gate_time = 0
+{If all_nonfinal(x,lambda,Lvd) holds for the simple coroot s, then the local polytope P lies in a face
+ {c_s = 0, c_j = e} of the FPP with j != s and e = 0 or 1 (c = FPP_coroots, in which the FPP is the unit
+ cube): some direction in the slice raises c_s, and only another active wall can block it.  The global
+ vertices Lvd.list[:Lvd.pair_start] lie in P, so Lvd.pair_start is at most the largest number of FPP
+ vertices on such a face.  Not sharp; used to skip the test on large Lvd.list.}
+set nonfinal_vertex_bound = (InnerClass -> int):
+  let ichash = make_InnerClass_hash(), bounds = [int]: [] in
+  (InnerClass ic) int:
+    let i = ichash.lookup(ic) in
+    if i < 0
+    then let V = FPP_vertices(ic), cs = FPP_coroots(ic) then r = #cs
+         then c00 = [int]: for :r*r do 0 od, c01 = [int]: for :r*r do 0 od in
+         for v in V
+         do let vals = for c in cs do c*v od
+            then Z0 = for t@a in vals do if t = 0 then [a] else [] fi od.##
+            then Z1 = for t@b in vals do if t = 1 then [b] else [] fi od.## in
+            for a in Z0 do for b in Z0 do if a != b then c00[a*r+b] +:= 1 fi od;
+                           for b in Z1 do c01[a*r+b] +:= 1 od od
+         od;
+         bounds #:= max(max(c00), max(c01)); i := ichash.match(ic)
+    fi; bounds[i]
+set nonfinal_bound_skips = 0
+
+{Sharper, depending on x.  For each simple coroot s and j != s, e = 0 or 1: N[s][j][e] = number of FPP
+ vertices v with av_s*v = 0 and av_j*v = 0 (e = 0) or av_j*v = u_j (e = 1, u_j = max of av_j on the FPP,
+ the upper wall).  Hashed per inner class.}
+set nonfinal_face_table = (InnerClass -> [int]):
+  let ichash = make_InnerClass_hash(), tables = [[int]]: [] in
+  (InnerClass ic) [int]:
+    let i = ichash.lookup(ic) in
+    if i < 0
+    then let V = FPP_vertices(ic), avs = simple_coroots(ic.root_datum) then r = #avs
+         then u = [rat]: for av in avs do max(for v in V do av*v od) od
+         then N = [int]: for :2*r*r do 0 od in
+         for v in V
+         do let vals = for av in avs do av*v od
+            then Z0 = for t@a in vals do if t = 0 then [a] else [] fi od.##
+            then Z1 = for t@b in vals do if t = u[b] then [b] else [] fi od.## in
+            for a in Z0 do for b in Z0 do if a != b then N[2*(a*r+b)] +:= 1 fi od;
+                           for b in Z1 do if a != b then N[2*(a*r+b)+1] +:= 1 fi od od
+         od;
+         tables #:= N; i := ichash.match(ic)
+    fi; tables[i]
+{If all_nonfinal holds through s, put d0 = (alpha_s - theta*alpha_s) + delta*(same) (delta the
+ distinguished involution), a direction in the slice with c_s(d0) > 0 (when that fails, no restriction).
+ Some other active wall blocks d0: c_j = 0 with av_j*d0 < 0, or c_j = u_j with av_j*d0 > 0 (for real s:
+ j adjacent to s, c_j = 0).  So Lvd.pair_start <= max over eligible s and such (j,e) of N[s][j][e].
+ Returns -1 if no s is eligible (complex descent, or real with av*lambda even).}
+set nonfinal_x_bound(KGBElt x, ratvec lambda) = int:
+  let rd = x.root_datum, th = x.involution, delta = x.inner_class.distinguished_involution
+  then r = rd.semisimple_rank, N = nonfinal_face_table(x.inner_class), best = -1 in
+  for s:r
+  do let st = status(s,x), av = simple_coroots(rd)[s] in
+     if st = 0 or (st = 2 and (av*lambda).numer % 2 = 0)
+     then let d = simple_roots(rd)[s] - th*simple_roots(rd)[s] then d0 = d + delta*d
+          then free = av*d0 <= 0 in
+          for j:r
+          do if j != s
+             then let c = simple_coroots(rd)[j]*d0 in
+                  if free or c < 0 then best := max(best, N[2*(s*r+j)]) fi;
+                  if free or c > 0 then best := max(best, N[2*(s*r+j)+1]) fi
+             fi
+          od
+     fi
+  od; best
+set nonfinal_xbound_flag = false {true: per-x bound nonfinal_x_bound; on E7_s it skips more but costs more (116.8 s vs 102.3 s total test)}
+set all_nonfinal(KGBElt x, ratvec lambda, LocalVertexData Lvd) = bool:
+  if Lvd.pair_start > (if nonfinal_xbound_flag then nonfinal_x_bound(x,lambda) else nonfinal_vertex_bound(x.inner_class) fi)
+  then nonfinal_bound_skips +:= 1; return false fi;
+  let rd = x.root_datum, L = Lvd.list in
+  for s:rd.semisimple_rank
+  do let st = status(s,x) then av = simple_coroots(rd)[s] in
+     if (st = 0 or (st = 2 and (av*lambda).numer % 2 = 0)) and none(for v in L do av*v != 0 od)
+     then return true fi
+  od; false
+set nonfinal_gate(KGBElt x_sc, ratvec lambda_sc, LocalVertexData Lvd, KGBElt x, ratvec lambda) = bool:
+  if not nonfinal_gate_flag then return false fi;
+  let t = elapsed_ms() then b = all_nonfinal(x_sc, lambda_sc, Lvd) in
+  nonfinal_gate_time +:= elapsed_ms() - t;
+  if b then nonfinal_gate_count +:= 1; nonfinal_gate_verts +:= #Lvd.list; finish(x,lambda) fi; b
+
+{the same test from (x,lambda) alone: Lvd is built only if some simple root is a complex descent or
+ real parity for x (otherwise the answer is false)}
+set all_nonfinal(KGBElt x, ratvec lambda) = bool:
+  let rd = x.root_datum in
+  if none(for s:rd.semisimple_rank
+          do let st = status(s,x) in st = 0 or (st = 2 and (simple_coroots(rd)[s]*lambda).numer % 2 = 0) od)
+  then false
+  else let th = x.involution then (Lvd,) = LPm_table.LPm_entry(x.real_form, th, ((1+th)*lambda).numer)
+       in all_nonfinal(x, lambda, Lvd)
+  fi
+{for lists of (x,lambda): if the gate is on and all_nonfinal(x,lambda), finish(x,lambda) and return true}
+set nonfinal_gate(KGBElt x, ratvec lambda) = bool:
+  if not nonfinal_gate_flag then return false fi;
+  let t = elapsed_ms() then b = all_nonfinal(x, lambda) in
+  nonfinal_gate_time +:= elapsed_ms() - t;
+  if b then nonfinal_gate_count +:= 1; finish(x,lambda) fi; b
+
 {check whether a bit in xl_known is set}
 set is_finished_old(KGBElt x, ratvec lambda) = bool:
     let start = elapsed_ms(), Mx_known = big_unitary_hash.x_known(x.real_form),
