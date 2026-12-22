@@ -324,9 +324,10 @@ set local_FPP_extrema_med = ((KGBElt, ratvec) -> [ratvec]):
 			  od
 		      , b = affcoroots[rf]*lamth
 		      , alrf = answer_list[rf]
-		      in alrf[inv] #:= for (u,,) in aff_cube_extrema(A,b)
+		      {##:= a one-element [vec]: "#:= vec" would treat an empty [vec] as a mat and fail}
+		      in alrf[inv] ##:= [vec: for (u,,) in aff_cube_extrema(A,b)
 				       do vlookups[rf](afflines[rf]*u)
-				       od
+				       od]
 		      ; answer_list[rf]:= alrf
 		      ; lFeCounter +:=1
 		  fi {ell=L}
@@ -369,9 +370,10 @@ set local_FPP_extrema_small = ((KGBElt, ratvec) -> [ratvec]):
        then () = if ell = L {haven't see this lamthlam}
 		 then let th1 = 1+theta
 		      then alrf = answer_list[rf]
-		      then () = alrf[inv] #:= for u in aff_cube_extrema(th1, afflines[rf], lamth)
+		      {##:= a one-element [vec]: "#:= vec" would treat an empty [vec] as a mat and fail}
+		      then () = alrf[inv] ##:= [vec: for u in aff_cube_extrema(th1, afflines[rf], lamth)
 					      do vlookups[rf](u)
-					      od
+					      od]
 				then () = answer_list[rf]:= alrf
 				then () = lFeCounter +:=1
 				in ()
