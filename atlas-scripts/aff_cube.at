@@ -131,7 +131,9 @@ set face_restrict(mat A, vec b, [int] S, vec epsilon) = (mat,vec):
 
 {A size m by n, b size m}
 {should only look at subsets of size up to rank(A)}
-set aff_cube_extrema(mat A, vec b) = [ratvec, [int], vec]:
+{the original enumeration of all faces with at least n-rank(A) fixed coordinates; aff_cube_extrema
+ below gives the same triples by depth-first search}
+set aff_cube_extrema_faces(mat A, vec b) = [ratvec, [int], vec]:
     let n = #A
     then v = [rat]: for j:n do 0/1 od
     then r = rank(A) {replace by tr(A) - #A??}
@@ -151,7 +153,7 @@ set aff_cube_extrema(mat A, vec b) = [ratvec, [int], vec]:
        od.##
 
 {just see if there's at least one soln}
-set aff_cube_extrema_short(mat A, vec b) = bool:
+set aff_cube_extrema_faces_short(mat A, vec b) = bool:
     let n = #A, answer = false
     then r = rank(A) {replace by tr(A) - #A??}
     then () = for (S,epsilon) in cube_faces(n,r)
@@ -160,6 +162,55 @@ set aff_cube_extrema_short(mat A, vec b) = bool:
 		 fi
 	      od
     in answer
+
+
+{Depth-first search for the good extreme points of H cap F, with H = {A*u = b}, F = [0,1]^n.
+ Coordinates 0..n-1 are set in turn to 0, 1, or free.  A branch is cut when (a) the free columns so far
+ are dependent (a good extreme point is the unique solution on its face), or (b) some row i of A can no
+ longer reach b_i: with r = b - (sum of the columns set to 1), row i needs lo_i <= r_i <= hi_i, lo/hi
+ summing min(0,a_ij)/max(0,a_ij) over free and not yet assigned j.  At a leaf with free set T, A_T x = r
+ must have a solution with 0 < x < 1.  Each good extreme point lies in the interior of exactly one face,
+ so it is found exactly once; the output is the triples of aff_cube_extrema_faces, in another order.
+ If first_only, stop at the first one.}
+set aff_cube_dfs(mat A, vec b, bool first_only) = [ratvec, [int], vec]:
+  let n = n_columns(A), m = n_rows(A)
+  then neg = [vec]: for j:n do for i:m do min(0,A[i,j]) od od
+  then pos = [vec]: for j:n do for i:m do max(0,A[i,j]) od od
+  then sneg = [vec]: for k:n+1 do sum(m, for j:n-k from k do neg[j] od) od {over j = k..n-1}
+  then spos = [vec]: for k:n+1 do sum(m, for j:n-k from k do pos[j] od) od
+  then out = [ratvec, [int], vec]: []
+  {stack entries: (k, r, lo from free columns, hi from free columns, free columns, values so far; 2 = free)}
+  then stack = [(int, vec, vec, vec, [int], vec)]: [(0, b, null(m), null(m), [int]: [], vec: [])]
+  in while #stack > 0 and (not first_only or #out = 0)
+     do let (k, r, fn, fp, T, a) = stack~[0] in stack := stack[:#stack-1];
+        if all(for i:m do fn[i] + sneg[k][i] <= r[i] and r[i] <= fp[i] + spos[k][i] od)
+        then if k = n
+             then let S = for e@j in a do if e != 2 then [j] else [] fi od.##
+                  then eps = vec: for j in S do a[j] od in
+                  if #T = 0
+                  then if r = null(m) then out #:= (a/1, S, eps) fi
+                  else case solve(mat: for j in T do A[j] od, r/1)
+                       | none: ()
+                       | some(x): if all(for xi in x do 0 < xi and xi < 1 od)
+                                  then let u = [rat]: for e in a do e/1 od, c = 0 in
+                                       for j in T do u[j] := x[c]; c +:= 1 od; out #:= (ratvec: u, S, eps)
+                                  fi
+                       esac
+                  fi
+             else stack #:= (k+1, r, fn, fp, T, a # 0);
+                  stack #:= (k+1, r - A[k], fn, fp, T, a # 1);
+                  let T1 = T # k in
+                  if rank(mat: for j in T1 do A[j] od) = #T1
+                  then stack #:= (k+1, r, fn + neg[k], fp + pos[k], T1, a # 2) fi
+             fi
+        fi
+     od; out
+
+{A size m by n, b size m}
+set aff_cube_extrema(mat A, vec b) = [ratvec, [int], vec]: aff_cube_dfs(A, b, false)
+
+{just see if there's at least one soln}
+set aff_cube_extrema_short(mat A, vec b) = bool: #aff_cube_dfs(A, b, true) > 0
 
 
 {A size m by n, b size m}
@@ -232,28 +283,28 @@ set local_FPP_extrema_old(KGBElt x, ratvec lambda) = [ratvec]:
 {NEED to compute entirely in delta-fixed cone; test delta_min_1*ans misses
 pairs exchanged by delta}
 set local_FPP_extrema_med = ((KGBElt, ratvec) -> [ratvec]):
-    let rf_hash = make_RealForm_hash()
-    then inv_hash = [mat_hash]: [] {one for each real form}
-    then lamthlam_hash = [[vec_hash]]: [] {one for each real form and involution}
-    then answer_list = [[[vec]]]: [] {for each real form, involution, and lamthlam, the indices in FPP
+    let rf_hash = make_InnerClass_hash() {by inner class: the answer depends only on it}
+    then inv_hash = [mat_hash]: [] {one for each inner class}
+    then lamthlam_hash = [[vec_hash]]: [] {one for each inner class and involution}
+    then answer_list = [[[vec]]]: [] {for each inner class, involution, and lamthlam, the indices in FPP
 					   vertices of the extremal points}
-    then afflines = [[ratvec]]: [] {for each G, edges of FPP}
+    then afflines = [[ratvec]]: [] {for each inner class, edges of FPP}
     then affcoroots = [mat]: [] {FPP_coroots(G), transpose}
-    then vlists = [[ratvec]]: [] {possible local vertices for each G}
+    then vlists = [[ratvec]]: [] {possible local vertices for each inner class}
     then vlookups = [(ratvec -> int)]: []
     {then vds = [VertexData]: []}
     in ((KGBElt, ratvec) -> [ratvec]): (KGBElt x, ratvec lambda) [ratvec]:
        let RF = rf_hash.size(), rf = int:-1, inv = int: -1, ell = int: -1
        then G = x.real_form, start = elapsed_ms()
-       then () = rf := rf_hash.match(G)
-       then () = if rf = RF {haven't seen this real form before}
+       then () = rf := rf_hash.match(G.inner_class)
+       then () = if rf = RF {haven't seen this inner class before}
 		 then inv_hash #:= make_mat_hash();
 		      lamthlam_hash #:= ([vec_hash]:[]);
 		      answer_list #:= ([[vec]]:[]);
-		      afflines #:= FPP_lines(G);
-		      affcoroots #:= FPP_coroots(G).^ ;
-		      vlists #:= FPP_local_vertices(G);
-		      vlookups #:= index_in(FPP_local_vertices(G))
+		      afflines #:= FPP_lines(G.inner_class);
+		      affcoroots #:= FPP_coroots(G.inner_class).^ ;
+		      vlists #:= FPP_local_vertices(G.inner_class);
+		      vlookups #:= index_in(FPP_local_vertices(G.inner_class))
 		 fi {rf = RF}
        then I = inv_hash[rf].size()
        then theta = x.involution
@@ -284,26 +335,26 @@ set local_FPP_extrema_med = ((KGBElt, ratvec) -> [ratvec]):
 
 {this version might use less memory?} {Conceivably fastest??}
 set local_FPP_extrema_small = ((KGBElt, ratvec) -> [ratvec]): 
-    let rf_hash = make_RealForm_hash()
-    then inv_hash = [mat_hash]: [] {one for each real form}
-    then lamthlam_hash = [[vec_hash]]: [] {one for each real form and involution}
-    then answer_list = [[[vec]]]: [] {for each real form, involution, and lamthlam, the indices in FPP
+    let rf_hash = make_InnerClass_hash() {by inner class: the answer depends only on it}
+    then inv_hash = [mat_hash]: [] {one for each inner class}
+    then lamthlam_hash = [[vec_hash]]: [] {one for each inner class and involution}
+    then answer_list = [[[vec]]]: [] {for each inner class, involution, and lamthlam, the indices in FPP
 					   vertices of the extremal points}
-    then afflines = [[ratvec]]: [] {for each G, edges of FPP}
-    then vlists = [[ratvec]]: [] {possible local vertices for each G}
+    then afflines = [[ratvec]]: [] {for each inner class, edges of FPP}
+    then vlists = [[ratvec]]: [] {possible local vertices for each inner class}
     then vlookups = [(ratvec -> int)]: []
     {then vds = [VertexData]: []}
     in ((KGBElt, ratvec) -> [ratvec]): (KGBElt x, ratvec lambda) [ratvec]:
        let RF = rf_hash.size(), rf = int:-1, inv = int: -1, ell = int: -1
        then G = x.real_form, start = elapsed_ms()
-       then () = rf := rf_hash.match(G)
-       then () = if rf = RF {haven't seen this real form before}
+       then () = rf := rf_hash.match(G.inner_class)
+       then () = if rf = RF {haven't seen this inner class before}
 		 then inv_hash #:= make_mat_hash();
 		      lamthlam_hash #:= ([vec_hash]:[]);
 		      answer_list #:= ([[vec]]:[]);
-		      afflines #:= FPP_lines(G);
-		      vlists #:= FPP_local_vertices(G);
-		      vlookups #:= index_in(FPP_local_vertices(G))
+		      afflines #:= FPP_lines(G.inner_class);
+		      vlists #:= FPP_local_vertices(G.inner_class);
+		      vlookups #:= index_in(FPP_local_vertices(G.inner_class))
 		 fi {rf = RF}
        then I = inv_hash[rf].size()
        then theta = x.involution
@@ -331,21 +382,21 @@ set local_FPP_extrema_small = ((KGBElt, ratvec) -> [ratvec]):
 {NEED to compute entirely in delta-fixed cone; test delta_min_1*ans misses
 pairs exchanged by delta}
 set local_FPP_extrema = ((KGBElt, ratvec) -> [ratvec]):
-    let rf_hash = make_RealForm_hash()
-    then afflines = [[ratvec]]: [] {for each G, edges of FPP}
-    then inv_hash = [mat_hash]: [] {one for each real form}
-    then lamthlam_hash = [[vec_hash]]: [] {one for each real form and involution}
-    then answer_list = [[[[ratvec]]]]: [] {for each real form, involution, and lamthlam, the list of
+    let rf_hash = make_InnerClass_hash() {by inner class: the answer depends only on it}
+    then afflines = [[ratvec]]: [] {for each inner class, edges of FPP}
+    then inv_hash = [mat_hash]: [] {one for each inner class}
+    then lamthlam_hash = [[vec_hash]]: [] {one for each inner class and involution}
+    then answer_list = [[[[ratvec]]]]: [] {for each inner class, involution, and lamthlam, the list of
 					       extremal vertices}
     in ((KGBElt, ratvec) -> [ratvec]): (KGBElt x, ratvec lambda) [ratvec]:
        let RF = rf_hash.size(), rf = int:-1, inv = int: -1, ell = int: -1
        then G = x.real_form, start = elapsed_ms()
-       then () = rf := rf_hash.match(G)
-       then () = if rf = RF {haven't seen this real form before}
+       then () = rf := rf_hash.match(G.inner_class)
+       then () = if rf = RF {haven't seen this inner class before}
 		 then inv_hash #:= make_mat_hash();
 		      lamthlam_hash #:= ([vec_hash]:[]);
 		      answer_list #:= ([[[ratvec]]]:[]);
-		      afflines #:= FPP_lines(G)
+		      afflines #:= FPP_lines(G.inner_class)
 		 fi {rf = RF}
        then I = inv_hash[rf].size()
        then theta = x.involution
