@@ -27,11 +27,12 @@ set strips_nu_new(RealForm G) = [int]:
 {Print, in the format of writeG, the unitary Params added to uhash(G) since strips_mark; the
  nonunitary Params added to nuhash(G) since strips_mark, together with those already there whose
  nu_height improved, with their nu_heights; and the finished x in [lo,hi) as a finishxmap line.
- Only what the task itself found: loaded deltas come before strips_mark.}
+ Only what the task itself found: loaded deltas come before strips_mark. With nu_write_slow_flag
+ (FPP_faces_herm.at) only the nonunitary Params whose negative test was slow are written.}
 set strips_dump_new(RealForm G, int lo, int hi) = void:
     let H = big_unitary_hash.uhash(G) then n = H.size()
     then NH = big_unitary_hash.nuhash(G) then nu_hts = big_unitary_hash.nu_heights(G)
-    then nu_new = strips_nu_new(G)
+    then nu_new = for k in strips_nu_new(G) do if nu_write_keep(NH.index(k)) then [k] else [] fi od.##
     then done = set_bit_positions(AND(big_unitary_hash.x_known(G), 2^hi - 2^lo))
     in write_real_form(G,"G_temp");
        prints("set j = big_unitary_hash.rf_number(G_temp)");

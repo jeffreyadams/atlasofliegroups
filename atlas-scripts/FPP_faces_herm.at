@@ -325,6 +325,23 @@ set jeff_sizes_flag = false
 {whether to write known NONUNITARY reps as well as unitary with writeG}
 set write_nu_flag = true
 
+{nu_write_slow_flag: writers of nonunitary data (writeG with write_nu_flag; the delta dump in
+ strips_helpers_unu.at) keep only the Params whose slowest negative unitarity test (full, or to some
+ height) took more than nu_write_slow_mult*interrupt_base_time*(semisimple rank) ms. Params found
+ nonunitary without a timed test (DMB, FPP_def, induction, ...) are dropped: they are cheap to find again.}
+set nu_write_slow_flag = false
+set nu_write_slow_mult = int: 1
+{slowest negative unitarity test of p recorded in the tested_neg hashes (hermitian.at), in ms; 0 if none}
+set nu_neg_test_time(Param p) = int:
+    let i = tested_neg_hash.lookup(p)
+    then t = if i >= 0 then tested_neg_times[i] else 0 fi
+    in for H@h in tested_neg_to_ht_hashes
+       do let j = H.lookup(p) in if j >= 0 then t := max(t, tested_neg_to_ht_times[h][j]) fi
+       od; t
+set nu_write_keep(Param p) = bool:
+    not nu_write_slow_flag or
+    nu_neg_test_time(p) > nu_write_slow_mult*interrupt_base_time*p.real_form.semisimple_rank
+
 {true once any step (global_step) data has been recorded or loaded; lets is_finished_step
  return at once in ordinary runs}
 set any_step_data = false
@@ -1079,10 +1096,11 @@ set make_big_unitary_hash() = big_unitary_hash_table:
 		 od; nu_heights[i] := nh; nu_wits[i] := w
 	 fi
 
-      {witness lines for real form i: pname(n) is the expression for the nth entry of nuhashes[i]}
+      {witness lines for real form i: pname(n) is the expression for the nth entry of nuhashes[i];
+       pname(n) = "" skips entry n}
       then write_nu_wits(int i, string Gname, (int->string) pname) = void:
       for ks@n in nu_wits[i]
-      do if #ks > 0
+      do if #ks > 0 and pname(n) != ""
       	 then let str = "void: big_unitary_hash.numatch_witness(" + pname(n) + ",[KType]: ["
 	      in for k@m in ks
 	      	 do let tau = K_type_hashes[i].index(k)
@@ -1512,8 +1530,12 @@ set make_big_unitary_hash() = big_unitary_hash_table:
 	 prints("big_unitary_hash.uhash(",Gname,").fill(tempParams)");
 	 if hash_deform_flag then write_downs(i,Gname,0,KGB_size(G)) fi;
 	 if write_nu_flag
-	 then let pnulist = nuhashes[i].list()
-	      then nu_hts = nu_heights[i]
+	 then let all_nu = nuhashes[i].list()
+	      then keep = [int]: for p@n in all_nu do if nu_write_keep(p) then [n] else [] fi od.##
+	      then pos = vec: for :#all_nu do -1 od {position in tempnuParams of entry n, or -1}
+	      then () = for n@k in keep do pos[n] := k od
+	      then pnulist = for n in keep do all_nu[n] od
+	      then nu_hts = vec: for n in keep do nu_heights[i][n] od
 	      	   in prints("set tempnuParams = [Param]: for j:",#pnulist,
 		      		  " do Nullp od");
 		      for p@j in pnulist
@@ -1523,7 +1545,7 @@ set make_big_unitary_hash() = big_unitary_hash_table:
 		      od;
 		      prints("set nu_hts = ",nu_hts);
 	       	      prints("big_unitary_hash.numatches_height(tempnuParams,nu_hts)");
-		      write_nu_wits(i,Gname,(int n) string: "tempnuParams[" + n + "]")
+		      write_nu_wits(i,Gname,(int n) string: if pos[n] < 0 then "" else "tempnuParams[" + pos[n] + "]" fi)
 	 fi;
 	 if jeff_sizes_flag
 	 then prints("void: big_unitary_hash.set_xl_sizes(G_temp,",xl_sizes[i],")")
@@ -2216,6 +2238,20 @@ set def_nu_height([Param] qs, int HT) = int:
        	      	  else height(q)
 		  fi
        	  in if h >= 0 and (ans < 0 or h < ans) then ans := h fi
+       od; ans
+
+{Good range: p = R_q(pL), derpLs the derived factors of pL. A factor d nonunitary to height h
+ makes p nonunitary to height height(p) + h - height(d) (the rule in is_unitary_to_ht_hash_big_SIMPLE_Lucas);
+ a non-hermitian d has h = height(d). Smallest such height known; -1 if none is known.}
+set good_nu_height(Param p, [Param] derpLs) = int:
+    let ans = -1
+    in for d in derpLs
+       do let h = if is_hermitian(d) then big_unitary_hash.nu_height_lookup(herm_center(d))
+       	      	  else height(d)
+		  fi
+	  in if h >= 0
+	     then let H = height(p) + h - height(d) in if ans < 0 or H < ans then ans := H fi
+	     fi
        od; ans
 
 {the face parameter pC is nonunitary because some factor in defs of a deformation of it is; record
@@ -3182,7 +3218,7 @@ set is_unitary_hash_big_SIMPLE_Lucas(Param p) = int:
 			      od)
 		       then big_unitary_hash.umatch(p); Lucas_time+:= elapsed_ms() - start;
 		       	    Lucas_pos_counter+:=1; 1
-		       else big_unitary_hash.numatch(p); Lucas_time+:= elapsed_ms() - start;
+		       else big_unitary_hash.numatch_height(p,good_nu_height(p,derpLs)); Lucas_time+:= elapsed_ms() - start;
 		       	    Lucas_neg_counter+:=1; -1
 		       fi
 	       fi {Q theta-stable}
@@ -3843,7 +3879,7 @@ set is_unitary_test_big_SIMPLE_interrupt(Param p, [int] hts) = bool:
 			 then prints("ht ",ht," of SIMPLE_interrupt took ",print_time_string(time_to_ht))
 			 fi}
 	       in result := if not to_ht_ans
-			    then {big_unitary_hash.numatch_height(p,ht);} -1
+			    then big_unitary_hash.numatch_height(p,ht); -1
 			    elif ht >= top_ht
 			    then big_unitary_hash.umatch(p); 1
 			    else is_unitary(p,floor(mu_time_mult*times_to_ht))
@@ -3933,7 +3969,7 @@ set is_unitary_test_big_SIMPLE_interrupted_Ufirst(Param p, int time) = int:
 				   "; total = ", print_time_string(elapsed_ms() - start))
 		       fi;
 		       if result.<
-		       then {big_unitary_hash.numatch_height(p,ht);}
+		       then big_unitary_hash.numatch_height(p,ht);
 		       break
 		   elif result.> and ht >= top_ht
 		   then big_unitary_hash.umatch(p);
@@ -4006,7 +4042,7 @@ set is_unitary_test_big_SIMPLE_interrupted(Param p, int time) = int:
 			      "; total = ", print_time_string(elapsed_ms() - start))
 		       fi;
 	       	       if result.<
-	       	       then {big_unitary_hash.numatch_height(p,ht);}
+	       	       then big_unitary_hash.numatch_height(p,ht);
 		       break
 		       elif result.> and ht >= top_ht
 		       then big_unitary_hash.umatch(p);
@@ -4747,7 +4783,7 @@ set wiggle_is_unitary(Param p, KGBElt x, ratvec lambda, LocalVertexData Lvd) = b
 	     	do big_unitary_hash.uhash(G).match(q)
 	     	od
 	     od
-	 else big_unitary_hash.numatch(p)
+	 else big_unitary_hash.numatch_height(p,def_nu_height(defs.##,-1))
 	 fi;
 	 result
 
@@ -4805,7 +4841,7 @@ set wiggle_is_unitary_cod_one(Param p, KGBElt x, ratvec lambda, LocalVertexData 
        		  elif any(for q in defs.##
 		       	   do @bool: simple_status(q,-1,is_unitary_hash_big_SIMPLE_reduce) < 0
 			   od)
-       		  then for q in helpers do big_unitary_hash.numatch(q) od;
+       		  then let H = def_nu_height(defs.##,-1) in for q in helpers do big_unitary_hash.numatch_height(q,H) od;
 	    	       false
        		  else mult_is_unitary(helpers)
        		  fi
@@ -4814,7 +4850,7 @@ set wiggle_is_unitary_cod_one(Param p, KGBElt x, ratvec lambda, LocalVertexData 
 	     do big_unitary_hash.umatch(q)
 	     od; true
 	else for q in helpers
-	     do big_unitary_hash.numatch(q)
+	     do big_unitary_hash.numatch_height(q,def_nu_height(defs.##,-1))
 	     od; false
 	 fi
 
@@ -4863,7 +4899,7 @@ set wiggle_is_unitary_all(Param p, KGBElt x, ratvec lambda, LocalVertexData Lvd)
        elif any(for list in defs
 		do any(for q in list do @bool: big_unitary_hash.nuhash(G).lookup(q).>= od)
 		       od)
-       then big_unitary_hash.numatch(p); -1
+       then big_unitary_hash.numatch_height(p,def_nu_height(defs.##,-1)); -1
        else 0
        fi
 
@@ -4971,7 +5007,7 @@ set is_unitary_next_big_SIMPLE(Param p) = bool:
 			   then return true
 			   elif is_unitary_to_ht_big(p,HT)
 			   then return is_unitary_hash_big_SIMPLE(p)
-			   else big_unitary_hash.numatch(p); return false {NOT unitary_to_ht}
+			   else big_unitary_hash.numatch_height(p,HT); return false {NOT unitary_to_ht}
 			   fi {HT < 0}
 		   else return is_unitary_hash_big_SIMPLE(p)
 		   fi {NU > LAM}
@@ -4983,7 +5019,7 @@ set is_unitary_next_big_SIMPLE(Param p) = bool:
 		then true
 		elif is_unitary_to_ht_big_SIMPLE(p,n)
 		then is_unitary_hash_big_SIMPLE(p)
-		else big_unitary_hash.numatch(p); false {NOT unitary_to_ht}
+		else big_unitary_hash.numatch_height(p,n); false {NOT unitary_to_ht}
 		fi {n=-1}
 	else is_unitary_hash_big_SIMPLE(p)
 	fi {NU > LAM}
@@ -5046,7 +5082,7 @@ set is_FPP_unitary(Param p) = int:
 	       do @bool: is_unitary_hash_big_SIMPLE(derpL)
 	       od)
 	then big_unitary_hash.umatch(p); 1
-	else big_unitary_hash.numatch(p); -1
+	else big_unitary_hash.numatch_height(p,good_nu_height(p,derpLs)); -1
 	fi
 
 {Use Davis/Mason-Brown criterion. 1 means unitary, -1 means nonunitary, 0 means don't know.}
@@ -5087,7 +5123,7 @@ set is_FPP_unitary(Param p, (Param -> bool) fancy_tester ) = int:
 	       do @bool: fancy_tester(derpL)
 	       od)
 	then big_unitary_hash.umatch(p); 1
-	else big_unitary_hash.numatch(p); -1
+	else big_unitary_hash.numatch_height(p,good_nu_height(p,derpLs)); -1
 	fi
 
 {Use Davis/Mason-Brown criterion. 1 means unitary, -1 means nonunitary, 0 means don't know.}

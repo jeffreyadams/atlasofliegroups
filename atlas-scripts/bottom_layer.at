@@ -732,26 +732,26 @@ set gr_status(Param p0) = int:
     let start = elapsed_ms(), G = p0.real_form, (Q0,pL0) = theta_stable_quasi_data(p0)
     then qps = [(KGPElt,Param)]:
     	 if #(Q0.S) >= G.semisimple_rank then [] else (Q0,pL0) # max_Qps(p0) fi
-    then ans = 0, seen = false
+    then ans = 0, seen = false, nuH = -1 {nonunitarity height when ans = -1}
     then () = for (Q,pL) in qps
     	 do if ans = 0 and #(Q.S) < G.semisimple_rank and is_hermitian(pL)
 	    then let (g,wg,) = max_goodness(p0,[(Q,pL)])[0]
 	    	 in if wg
 		    then seen := true;
-		    	 let us = for d in derived_factor_params0(pL) do gr_factor_status(d) od
+		    	 let ds = derived_factor_params0(pL) then us = for d in ds do gr_factor_status(d) od
 		    	 in if all(for u in us do u > 0 od)
 			    then assert(@:first_param(theta_induce_irreducible(pL,G)) = p0,
 			    	 	"gr_status: p0 is not R_q(pL)");
 			    	 ans := 1
 			    elif g and any(for u in us do u < 0 od)
-			    then ans := -1
+			    then ans := -1; nuH := good_nu_height(p0,ds)
 			    fi
 		    fi
 	    fi
 	 od
     in if seen then gr_count[1] +:= 1 fi;
        if ans > 0 then big_unitary_hash.umatch(p0); gr_count[2] +:= 1; gr_caught_list #:= p0
-       elif ans < 0 then big_unitary_hash.numatch(p0); gr_count[3] +:= 1
+       elif ans < 0 then big_unitary_hash.numatch_height(p0,nuH); gr_count[3] +:= 1
        fi;
        gr_count[0] +:= 1; gr_hash.match(p0); gr_vals #:= ans;
        gr_time +:= elapsed_ms() - start;
