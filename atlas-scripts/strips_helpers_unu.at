@@ -32,7 +32,7 @@ set strips_nu_new(RealForm G) = [int]:
 set strips_dump_new(RealForm G, int lo, int hi) = void:
     let H = big_unitary_hash.uhash(G) then n = H.size()
     then NH = big_unitary_hash.nuhash(G) then nu_hts = big_unitary_hash.nu_heights(G)
-    then nu_new = for k in strips_nu_new(G) do if nu_write_keep(NH.index(k)) then [k] else [] fi od.##
+    then nu_new = for k in strips_nu_new(G) do if nu_write_keep(NH.index(k),nu_hts[k]) then [k] else [] fi od.##
     then done = set_bit_positions(AND(big_unitary_hash.x_known(G), 2^hi - 2^lo))
     in write_real_form(G,"G_temp");
        prints("set j = big_unitary_hash.rf_number(G_temp)");

@@ -326,11 +326,12 @@ set jeff_sizes_flag = false
 set write_nu_flag = true
 
 {nu_write_slow_flag: writers of nonunitary data (writeG with write_nu_flag; the delta dump in
- strips_helpers_unu.at) keep only the Params whose slowest negative unitarity test (full, or to some
- height) took more than nu_write_slow_mult*interrupt_base_time*(semisimple rank) ms. Params found
- nonunitary without a timed test (DMB, FPP_def, induction, ...) are dropped: they are cheap to find again.}
+ strips_helpers_unu.at) keep only the Params with a stored nonunitarity height (>= 0) whose slowest
+ negative unitarity test (full, or to some height) took more than
+ nu_write_slow_mult*interrupt_base_time*(semisimple rank) ms. Params found nonunitary without a timed
+ test (DMB, FPP_def, induction, ...) are dropped: they are cheap to find again.}
 set nu_write_slow_flag = false
-set nu_write_slow_mult = int: 1
+set nu_write_slow_mult = int: 1 {TO DO: try other cutoffs (mult, and rank vs rank^2); 1 x rank is a guess (12-23)}
 {slowest negative unitarity test of p recorded in the tested_neg hashes (hermitian.at), in ms; 0 if none}
 set nu_neg_test_time(Param p) = int:
     let i = tested_neg_hash.lookup(p)
@@ -338,9 +339,10 @@ set nu_neg_test_time(Param p) = int:
     in for H@h in tested_neg_to_ht_hashes
        do let j = H.lookup(p) in if j >= 0 then t := max(t, tested_neg_to_ht_times[h][j]) fi
        od; t
-set nu_write_keep(Param p) = bool:
+{H: the stored nonunitarity height of p}
+set nu_write_keep(Param p, int H) = bool:
     not nu_write_slow_flag or
-    nu_neg_test_time(p) > nu_write_slow_mult*interrupt_base_time*p.real_form.semisimple_rank
+    (H >= 0 and nu_neg_test_time(p) > nu_write_slow_mult*interrupt_base_time*p.real_form.semisimple_rank)
 
 {true once any step (global_step) data has been recorded or loaded; lets is_finished_step
  return at once in ordinary runs}
@@ -1531,7 +1533,7 @@ set make_big_unitary_hash() = big_unitary_hash_table:
 	 if hash_deform_flag then write_downs(i,Gname,0,KGB_size(G)) fi;
 	 if write_nu_flag
 	 then let all_nu = nuhashes[i].list()
-	      then keep = [int]: for p@n in all_nu do if nu_write_keep(p) then [n] else [] fi od.##
+	      then keep = [int]: for p@n in all_nu do if nu_write_keep(p,nu_heights[i][n]) then [n] else [] fi od.##
 	      then pos = vec: for :#all_nu do -1 od {position in tempnuParams of entry n, or -1}
 	      then () = for n@k in keep do pos[n] := k od
 	      then pnulist = for n in keep do all_nu[n] od
