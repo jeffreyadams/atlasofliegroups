@@ -1003,7 +1003,7 @@ set FPP_lambdas_full(KGBElt x) = [ratvec]:
     fi
 
 {lambdas in FPP_lambdas_full(x) whose zero-nu parameter is positive on LKTs; none unless
- twist(x) = x (see is_pos_on_LKTs)}
+ twist(x) = x (see is_pos_on_LKTs, goodroots.at, for why dropping the others loses nothing)}
 set FPP_lambdas_short(KGBElt x) = [ratvec]:
     if twist(x) != x then [ratvec]: []
     elif FPP_lambda_table_flag

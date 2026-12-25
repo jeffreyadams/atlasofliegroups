@@ -2826,7 +2826,7 @@ set FPP_unitary_hash_bottom_layer(RealForm G, (Param->bool) fancy_tester) = void
     else FPP_unitary_hash_reductive(G, (RealForm S) void: FPP_unitary_hash_bottom_layer(KGB(S), fancy_tester))
     fi
 
-{Following functions invoke David/Mason-Brown result from February 2025: if infl char is on
+{Following functions invoke Davis/Mason-Brown result from February 2025: if infl char is on
  some one-walls of the FPP, and those roots NOT in tau-invariant, then rep is either non-unitary,
  or coh ind from the parabolic whose Levi omits those one-walls; so unitarity is determined on Levi.}
  

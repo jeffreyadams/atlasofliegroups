@@ -196,6 +196,13 @@ set is_pos_on_LKTsAP(Param p) = bool:
 {if x is not twist-fixed, then no final parameter at (x,lambda) can carry an invariant
  Hermitian form. Therefore we return false in that case.  (Without this test finalize_extended
  aborts: "Involution of parameter does not commute with delta", E6_s x=11, 10/16/26)}
+{Dropping (x,lambda) with twist(x) != x loses no unitary FPP Param.
+ A final Param has gamma dominant and no singular complex descents; twist by delta keeps
+ both and keeps the length of x, so twist(p) is final too, and two equivalent final Params
+ are equal. Hence a final hermitian Param has twist(x) = x, and the final Params at this x
+ are not hermitian. A non-final Param here is equivalent to a final one at another x', where
+ it is tested. The zero-nu Param p used here need not lie in the FPP; only the Lvd vertices do.
+ (Small gap: the library's normal form is unique only without singular real descents.)}
 set is_pos_on_LKTs(Param p) = bool:
     let delta = p.real_form.distinguished_involution
     in if twist(p.x) != p.x then false
