@@ -2703,13 +2703,20 @@ set hist_term_pred(Param q, int HT, int fallback) = int:
  the monomials of KL_sum_at_s_to_ht(HT)(p) found without computing any KL polynomial.  (Until
  Dec 19 2026 rank >= 8 skipped the prediction in this case and returned 10*KL_predictor_to_ht:
  3.5x to 1221x too high on E8_s bad_predictor_to_ht.at.  On two Params there at heights
- 58-84 the bound had 2-12 elements against 2-6 KL terms, all terms included, in 10-20 ms.)}
+ 58-84 the bound had 2-12 elements against 2-6 KL terms, all terms included, in 10-20 ms.)
+ Both lists must be in the order of KL monomials: p at 0, cheap terms at the end, since the
+ sampling loop below starts at the end.  full_block_below_to_ht returns another order, with p
+ last (not the exact reverse: on trivial(E6_q) to height 79, 246 of 271 positions of the reversed
+ list have the wrong height), so the bound list is put through a ParamPol and read back with
+ monomials, less than 1 ms for 539 terms.  Until Dec 26 2026 it was used as returned, and the
+ loop sampled p itself first: cold u_predictor_to_ht(trivial(E6_q),80) was 0.48 s, actual 150 s.}
 set pred_bound_count = int: 0
 set pred_terms_to_ht(Param p, int HT, int time) = [Param]:
     case stored_KL_sum_at_s(p)
     | some(KLS): monomials(KL_sum_at_s_to_ht(HT)(p))
     | none: if KL_predictor_to_ht(p,HT) >= time\4
-            then pred_bound_count +:= 1; full_block_below_to_ht(p,HT)
+            then pred_bound_count +:= 1;
+                 monomials(null_module(p) + for q in full_block_below_to_ht(p,HT) do (1,q) od)
             else monomials(KL_sum_at_s_to_ht(HT)(p))
             fi
     esac
