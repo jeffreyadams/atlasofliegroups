@@ -439,8 +439,61 @@ set coh_ind_unip_all(KGPElt Q, Param_hash Uhash,ratvec v) = void:
 		 od
 	     od
 
+
+{assume v is central for L; just look for unip reps of G as coh ind from unip on L}
+set coh_ind_unip_unip(KGPElt Q, Param_hash Uhash,ratvec v) = void:
+    let L = Q.Levi, G = Q.real_form
+    then uLs = if unip_factor_flag
+	       then my_unitary_hash_flag:=true;
+		    factor_my_representations(L,v)  {was factor_unipotent}
+	       else unipotent_representations(L,v)
+	       fi
+    then rhou = rho_u(Q)
+    then Qshifts = if #uLs = 0 then [vec]: []
+		   elif new_shifts_flag
+    	 	   then all_shifts_new(Q,v)
+		   else all_shifts(Q,v)
+		   fi
+    then step = max(#uLs\20,1)
+    then dualOs = nilpotent_orbits(G.root_datum.dual)
+    then gammaus = for Ov in dualOs do Ov.H/2 od
+    in void: for pL@j in uLs
+	     do if coh_ind_unip_verbose and (j%20).=
+		then prints("starting L rep #",j," of ",#uLs)
+		fi;
+	     for tau in Qshifts
+		do let gamma = dominant(G,pL.infinitesimal_character {has v in it} + rhou -tau)
+		   in if first(for gammau in gammaus do gamma =gammau od) >=0
+		      then let P = if two_flag
+			   then theta_induce_irreducible2(parameter(pL.x,
+					pL.lambda - tau, pL.nu), G)
+			   else theta_induce_irreducible(parameter(pL.x,
+					pL.lambda - tau, pL.nu), G)
+			   fi {two_flag}
+		       	   in void: if P.!=
+		       	  	    then for @q in P
+				    do if my_unitary_hash_flag
+				       	then if coh_ind_report_flag
+					     then coh_ind_report#:=(pL,q)
+					     fi;
+					     Uhash.match(q)
+				        else if coh_ind_report_flag
+					     then coh_ind_report#:=(pL,q)
+					     fi;
+					     Uhash.match(q)
+				        fi
+				     od
+				     fi {P.!=}
+			fi {is_FPP}
+		 od
+	     od
+
+
 set coh_ind_unip_all(KGPElt Q, ratvec v) = void:
     coh_ind_unip_all(Q, big_unitary_hash.uhash(Q.real_form),v)
+
+set coh_ind_unip_unip(KGPElt Q, ratvec v) = void:
+    coh_ind_unip_unip(Q, big_unitary_hash.uhash(Q.real_form),v)
 
 set coh_ind_unip_few(RealForm G, [KGPElt] Qs, Param_hash Uhash) = void:
     if coh_ind_unip_verbose
@@ -521,10 +574,34 @@ set coh_ind_unip_all(RealForm G, [KGPElt] Qs, Param_hash Uhash) = void:
 	 fi
     in ()
 
+set coh_ind_unip_unip(RealForm G, [KGPElt] Qs, Param_hash Uhash) = void:
+    if coh_ind_unip_verbose
+    then prints("Examining ",#Qs," parabolics in coh_ind_unip_unip")
+    fi;
+    let startTime = elapsed_ms(), oldSize = Uhash.size()
+    then () = for Q@j in Qs
+	      do for v in offsets(Q)
+		 do coh_ind_unip_unip(Q,Uhash,v)
+		 od;
+		 if coh_ind_unip_verbose and
+		    j%(max(#Qs\40,1)) = 0
+		 then prints("finished parabolic #", j,
+		    " of ",#Qs," after ",print_time_string(elapsed_ms() - startTime),
+		    "; found ",Uhash.size() - oldSize, " reps.")
+		 fi
+	      od
+    then () = if time_verbose
+	 then prints("Found ",Uhash.size() - oldSize, " new unitary reps.");
+	      prints("Total time for coh_ind_unip_unip = ",
+		  print_time_string(elapsed_ms() - startTime))
+	 fi
+    in ()
+
 set coh_ind_unip_all(RealForm G, [KGPElt] Qs) = void:
     coh_ind_unip_all(G, Qs, big_unitary_hash.uhash(G))
 
-{just induced from proper Q}
+set coh_ind_unip_unip(RealForm G, [KGPElt] Qs) = void:
+    coh_ind_unip_unip(G, Qs, big_unitary_hash.uhash(G))
 
 set coh_ind_unip_few(RealForm G, Param_hash Uhash) = void:
     coh_ind_unip_few(G,Qs(G),Uhash)
@@ -549,12 +626,18 @@ set coh_ind_unip_most(RealForm G, int n, int d) = void:
        else coh_ind_unip_most(G,Qs[(n-1)*Ni:], big_unitary_hash.uhash(G))
        fi
 
-
 set coh_ind_unip_all(RealForm G, Param_hash Uhash) = void:
     coh_ind_unip_all(G,Qs(G),Uhash)
 
+{just use proper Q}
+set coh_ind_unip_unip(RealForm G, Param_hash Uhash) = void:
+    coh_ind_unip_unip(G,Qs(G)[1:],Uhash)
+
 set coh_ind_unip_all(RealForm G) = void:
     coh_ind_unip_all(G,big_unitary_hash.uhash(G))
+
+set coh_ind_unip_unip(RealForm G) = void:
+    coh_ind_unip_unip(G,big_unitary_hash.uhash(G))
 
 {Divide job into n portions and do #d}
 set coh_ind_unip_all(RealForm G, int n, int d) = void:
