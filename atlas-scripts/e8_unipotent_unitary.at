@@ -1,0 +1,317 @@
+{ e8_unipotent_unitary.at
+
+  Goal (eventually): a self-contained verification that all 362 special
+  unipotent representations of the split real form E8_s are unitary.
+
+  The 3 unipotent but not special unipotent representations of E8_s (in
+  E8_s_unipdata.at, gamma = (rho+2omega_8)/3, rho/3, rho/5) are not
+  considered here.
+
+  Step 1: load the list of unipotent representations and
+  split it according to whether the orbit O^v on the dual side is
+  distinguished.
+
+  How O^v is found.  A special unipotent representation attached to O^v
+  has infinitesimal character h^v/2, where h^v is the neutral element of
+  a Lie triple for O^v.  Since E8 is simply connected and adjoint, the
+  infinitesimal character gamma lies in X^*(T) (x) Q = X_*(T^v) (x) Q, and
+  2*gamma, made dominant, is the dominant H of O^v.  By Kostant, H
+  determines the orbit, so O^v is the unique dual orbit with
+  O^v.H = dominant(2*gamma).  The script checks that every parameter
+  matches exactly one dual orbit.
+
+  An orbit is distinguished iff its Bala-Carter Levi is all of G^v, i.e.
+  the maximal torus of the centralizer is trivial: #torus(O^v)=0.
+
+  Usage (this file lives in ~/atlasSoftware/master/atlas-scripts):
+     cd ~/atlasSoftware/master/atlas-scripts
+     ../atlas all.at
+     atlas> <e8_unipotent_unitary.at
+}
+
+<unipotent_representations_exceptional.at
+<nilpotent_orbits.at
+<nilpotent_centralizer.at   { for torus@ComplexNilpotent }
+
+set G=E8_s
+set unip=[Param]:parameters_E8_s
+set rd_dual=RootDatum: G.root_datum.dual
+set dual_orbits_E8=[ComplexNilpotent]: rd_dual.orbits
+
+{ the orbit O^v on the dual side attached to a special unipotent p }
+set dual_orbit (Param p) = ComplexNilpotent:
+   complex_nilpotent(rd_dual, ratvec_as_vec(2*infinitesimal_character(p)))
+
+{ its index in dual_orbits_E8 (the atlas numbering of orbits); -1 if none }
+set dual_orbit_number (Param p) = int:
+   let O=dual_orbit(p) in first(#dual_orbits_E8, (int i) bool: dual_orbits_E8[i]=O)
+
+set is_distinguished (ComplexNilpotent O) = bool: #torus(O)=0
+
+set unip_distinguished    =[Param]: ##for p in unip do if  is_distinguished(dual_orbit(p)) then [p] else [] fi od
+set unip_non_distinguished=[Param]: ##for p in unip do if not is_distinguished(dual_orbit(p)) then [p] else [] fi od
+
+{ ---------------- checks ---------------- }
+set () = assert(#unip=362, "expected 362 unipotent parameters")
+set () = assert(all(for p in unip do dual_orbit_number(p)>=0 od),
+                "some parameter does not have infinitesimal character h/2 of a dual orbit")
+set () = assert(#unip_distinguished + #unip_non_distinguished = #unip, "partition failed")
+
+set distinguished_dual_orbit_numbers = [int]:
+   ##for O@i in dual_orbits_E8 do if is_distinguished(O) then [i] else [] fi od
+
+{ ---------------- the dual orbit d(O^v) in G and its rigidity ----------------
+
+  d(O^v): the Barbasch-Vogan-Spaltenstein dual, computed by dual_map_i of the
+  Springer table of E8 (it takes an orbit of the dual group to an orbit of G).
+
+  Rigidity: an orbit is induced iff it is induced from a maximal Levi
+  (induction is transitive).  We induce every nilpotent orbit of each of the
+  8 maximal Levi subgroups with induce_orbit (truncated induction of Springer
+  representations) and call an orbit rigid if it never occurs.  Check: E8 has
+  18 rigid orbits.
+}
+
+<springer_table_E8.at
+<truncated_induction.at   { for induce_orbit }
+
+set rd_G=RootDatum: G.root_datum
+set st_E8=SpringerTable: Springer_table(rd_G)
+
+set induced_orbit_diagrams=[[int]]:
+   let result=[[int]]:[] in
+   for i:ss_rank(rd_G) do
+      let L=Levi_datum(rd_G,delete(#ss_rank(rd_G),i)) then st_L=Springer_table(L) in
+      for O_L in L.orbits do
+         let O=induce_orbit(st_L,st_E8,O_L) in
+         if none(for d in result do d=O.diagram od) then result:=result#O.diagram fi
+      od
+   od; result
+
+set is_rigid (ComplexNilpotent O) = bool:
+   none(for d in induced_orbit_diagrams do d=O.diagram od)
+
+set () = assert(count(for O in rd_G.orbits do is_rigid(O) od)=18, "expected 18 rigid orbits in E8")
+
+{ the dual orbit d(O^v), an orbit of G, for O^v an orbit of the dual group }
+set d_dual (ComplexNilpotent O_v) = ComplexNilpotent: st_E8.dual_map_i(O_v)
+
+{ distinguished O^v, split by whether the G-orbit d(O^v) is rigid }
+set has_rigid_dual (Param p) = bool: is_rigid(d_dual(dual_orbit(p)))
+
+set unip_distinguished_rigid    =[Param]: ##for p in unip_distinguished do if     has_rigid_dual(p) then [p] else [] fi od
+set unip_distinguished_non_rigid=[Param]: ##for p in unip_distinguished do if not has_rigid_dual(p) then [p] else [] fi od
+
+set () = assert(#unip_distinguished_rigid + #unip_distinguished_non_rigid = #unip_distinguished,
+                "rigid partition failed")
+
+set show_unip_by_distinguished_orbit () = void:
+   prints("unipotent representations of E8_s: ", #unip);
+   prints("  dual orbit not distinguished: ", #unip_non_distinguished);
+   prints("  dual orbit distinguished:     ", #unip_distinguished);
+   prints("distinguished dual orbits O^v (gamma=h^v/2 in fundamental weight coordinates; d(O^v) is an orbit of G):");
+   tabulate(
+     ["#","O^v diagram","dim O^v","gamma","#reps","d(O^v) diagram","dim d(O^v)","d(O^v) rigid"]#
+     for i in distinguished_dual_orbit_numbers do
+        let O=dual_orbits_E8[i] then dO=d_dual(O) in
+        [ i.to_string, O.diagram.to_string, O.dim_nilpotent.to_string, (O.H/2).to_string,
+          count(for p in unip_distinguished do dual_orbit_number(p)=i od).to_string,
+          dO.diagram.to_string, dO.dim_nilpotent.to_string, if is_rigid(dO) then "yes" else "no" fi ]
+     od);
+   prints("  d(O^v) rigid:     ", #unip_distinguished_rigid);
+   prints("  d(O^v) not rigid: ", #unip_distinguished_non_rigid)
+
+void: show_unip_by_distinguished_orbit()
+
+{ ---------------- Step 2: Langlands elements among the distinguished ones ----------------
+
+  Let O^v be distinguished and psi an Arthur parameter with psi(SL(2)) <-> O^v.
+  The centralizer of psi(SL(2)) is finite, so psi is trivial on the C^x
+  part of W_R and phi_psi(z)=|z|^{h^v}.  Hence the Langlands element
+  pi(phi_psi) has continuous parameter nu equal to the whole infinitesimal
+  character gamma=h^v/2, i.e. the theta-fixed part (1+theta_x)gamma/2 is 0.
+
+  We call p a Langlands element if theta_x(gamma)=-gamma (equivalently
+  nu(p)=gamma).  The implication "Langlands element of some psi =>
+  theta_x(gamma)=-gamma" is the argument above; the converse is NOT proved
+  here.  The number found on each distinguished orbit equals the number of
+  conjugacy classes of elements of order <=2 in A(O^v) (3 for S5, 2 for S3
+  and Z/2, 1 for the trivial group), i.e. the number of Arthur parameters
+  psi with psi(SL(2)) <-> O^v; it also agrees with the packets in
+  unipotent_A_packets_E8_20261201_share.pdf (provisional).
+}
+
+set is_langlands_distinguished (Param p) = bool:
+   let gamma=infinitesimal_character(p) in involution(x(p))*gamma = -gamma
+
+set unip_distinguished_langlands    =[Param]:
+   ##for p in unip_distinguished do if     is_langlands_distinguished(p) then [p] else [] fi od
+set unip_distinguished_non_langlands=[Param]:
+   ##for p in unip_distinguished do if not is_langlands_distinguished(p) then [p] else [] fi od
+
+set () = assert(#unip_distinguished_langlands + #unip_distinguished_non_langlands = #unip_distinguished,
+                "Langlands partition failed")
+
+set show_langlands_distinguished () = void:
+   prints(new_line, "distinguished dual orbits: Langlands elements");
+   tabulate(
+     ["#","#reps","#Langlands","#non-Langlands"]#
+     for i in distinguished_dual_orbit_numbers do
+        let n =count(for p in unip_distinguished           do dual_orbit_number(p)=i od)
+        then nl=count(for p in unip_distinguished_langlands do dual_orbit_number(p)=i od)
+        in [i.to_string, n.to_string, nl.to_string, (n-nl).to_string]
+     od);
+   prints("total: Langlands ", #unip_distinguished_langlands,
+          ", non-Langlands ", #unip_distinguished_non_langlands)
+
+void: show_langlands_distinguished()
+
+{ distinguished O^v, d(O^v) not rigid, and not a Langlands element }
+set unip_distinguished_non_rigid_non_langlands=[Param]:
+   ##for p in unip_distinguished_non_rigid do if is_langlands_distinguished(p) then [] else [p] fi od
+
+{ ---------------- the representations still to be handled ----------------
+
+  to_do = unip_distinguished_non_rigid_non_langlands (28 representations).
+
+  hard12: Steve Miller's list of the 12 distinguished special unipotents of
+  E8_s that is_unitary did not settle quickly (copied from hard12.at, which
+  also loads FPP_globalDirac.at; only the parameters are copied here).
+  Seven of them lie in to_do (on dual orbits 60, 62, 66).
+
+  to_do_is_unitary_not_completed = to_do intersected with hard12 (7)
+  to_do_is_unitary_completed     = the rest of to_do (21): those settled by is_unitary
+                         (Steve's email of 22 Dec 2026 and Section 8 of the
+                         paper; is_unitary is not run in this file)
+}
+
+set to_do=[Param]: unip_distinguished_non_rigid_non_langlands
+
+set hard12=[Param]: let G=E8_s in
+[ parameter(G,315195,[0,0,-2,5,-2,0,5,1],[0,0,-1,2,-1,0,2,1])
+, parameter(G,315969,[-1,-1,-1,5,-1,-1,5,1],[-1,-1,-1,4,-1,-1,4,2]/2)
+, parameter(G,319541,[-3,-2,1,7,1,-3,6,1],[-1,-1,0,3,0,-1,3,2]/2)
+, parameter(G,316774,[5,-2,-2,6,-1,-2,4,0],[4,-1,-1,4,-2,-1,4,-1]/2)
+, parameter(G,318686,[4,-1,-1,5,-1,-1,4,-1],[3,-1,-1,4,-1,-1,3,-1]/2)
+, parameter(G,317764,[5,-3,-3,7,0,-3,4,1],[4,-1,-1,4,-2,-1,3,3]/2)
+, parameter(G,320073,[0,0,0,4,-1,1,4,1],[1,0,0,1,0,0,1,1])
+, parameter(G,320205,[1,1,1,1,1,1,1,1],[1,0,0,1,0,0,1,1])
+, parameter(G,319090,[3,0,0,1,0,4,0,1],[4,-1,-1,2,-1,4,0,2]/2)
+, parameter(G,319995,[4,-1,-1,4,-1,4,1,1],[3,-1,-1,3,-1,3,0,2]/2)
+, parameter(G,319351,[3,0,0,1,0,3,1,1],[4,-1,-1,2,-1,4,2,2]/2)
+, parameter(G,319995,[4,-1,-1,4,-1,4,1,1],[3,-1,-1,3,-1,3,2,2]/2)
+]
+
+set in_hard12 (Param p) = bool: any(for q in hard12 do q=p od)
+
+{ steve_12: the same 12 representations (Steve's hard12.at, email "list of hard 12",
+  12 Nov 2026), in the order of hard12 = #0..#11 of e8_verifying.tex, Table 1 }
+set steve_12=[Param]: hard12
+set steve_12_indices=[int]: for q in steve_12 do first(for p in unip do p=q od) od
+set () = assert(#steve_12=12 and all(for k in steve_12_indices do k>=0 od), "steve_12: expected 12 elements of unip")
+
+set to_do_is_unitary_not_completed=[Param]: ##for p in to_do do if     in_hard12(p) then [p] else [] fi od
+set to_do_is_unitary_completed    =[Param]: ##for p in to_do do if not in_hard12(p) then [p] else [] fi od
+
+set () = assert(all(for q in hard12 do any(for p in unip_distinguished do p=q od) od),
+                "some element of hard12 is not a distinguished special unipotent")
+set () = assert(#to_do_is_unitary_not_completed=7 and #to_do_is_unitary_completed=21, "expected 7+21")
+
+{ ---------------- induced unipotent representations ----------------
+
+  unipotent_induced: Steve Miller's list of the 306 special unipotent representations of
+  E8_s that are constituents of a representation induced (real parabolic induction,
+  unitary induction) from a unipotent representation of the Levi factor of a maximal real
+  parabolic (e8_induced_unipotent_steve.txt; Steve's cluster computation).  Indices into unip.
+
+  unipotent_coh_induced: the 132 special unipotent representations that are constituents of
+  theta_induce_irreducible(pi_L,E8_s), where q=l+u runs over the 37 maximal theta-stable
+  parabolics of maximal_theta_parabolics(E8_s) and pi_L over the special unipotent
+  representations of L tensored with -rho(u) (593 inductions; composition series computed on
+  euphrates 26-27 Dec 2026, e8_verification/dec2026/scratch/thetaE8/cs_*.txt).  Indices into unip.
+  Not covered: other weakly fair shifts (these give some distinguished ones, e.g. Vogan's
+  inductions of hard12 #0,#1,#3,#4,#10,#11).
+
+  Checks below: unipotent_coh_induced is contained in unip_non_distinguished, its complement in
+  unipotent_induced is {unip[245], unip[291]} (pi_A, pi_B), and the union of the two lists is
+  unip_non_distinguished (308).
+}
+
+set unipotent_induced_indices=[int]:
+[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34
+,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66
+,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98
+,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116,117,118,119,120,121,122
+,123,124,125,126,127,128,129,130,131,132,133,134,135,136,137,138,139,140,141,142,143,144,145,146
+,147,148,149,150,151,152,153,154,155,156,157,158,159,160,161,162,163,164,165,166,167,168,169,170
+,171,172,173,174,175,176,177,178,179,180,181,182,183,184,185,186,187,188,189,190,191,192,193,194
+,195,196,197,198,199,218,219,220,221,222,223,224,225,226,227,228,229,230,231,232,233,234,235,236
+,237,238,239,240,241,242,243,244,246,247,248,249,250,251,252,253,254,255,256,257,258,259,260,261
+,262,263,264,265,266,267,268,269,270,271,272,273,274,275,276,277,278,279,286,287,288,289,290,292
+,293,294,300,301,302,303,304,305,306,312,313,323,324,336,337,338,339,340,341,342,343,344,345,346
+,347,348,349,350,351,352,353,354,355,356,357,358,359,360,361]
+
+set unipotent_coh_induced_indices=[int]:
+[0,1,3,4,5,6,9,10,11,18,19,20,21,22,23,24,25,26,32,33,35,38,39,44,45,46,47,58,59,60,61,62,65,66
+,67,68,69,70,71,76,77,78,79,82,83,86,87,88,89,92,93,94,95,100,103,104,105,106,107,108,113,114,115
+,116,121,122,123,128,129,130,131,132,135,138,139,142,143,144,145,150,151,152,154,165,166,190,191
+,194,195,218,219,220,223,224,237,238,239,240,243,245,247,249,252,253,254,255,256,257,258,259,288
+,290,291,302,303,304,336,337,338,339,340,341,342,343,348,349,350,351,356,357,358,359]
+
+set unipotent_induced    =[Param]: for k in unipotent_induced_indices     do unip[k] od
+set unipotent_coh_induced=[Param]: for k in unipotent_coh_induced_indices do unip[k] od
+
+set () = assert(#unipotent_induced=306 and #unipotent_coh_induced=132, "expected 306 and 132")
+set () = assert(all(for p in unipotent_coh_induced do any(for q in unip_non_distinguished do q=p od) od),
+                "some coh induced unipotent is attached to a distinguished orbit")
+set () = assert(all(for p in unipotent_induced do any(for q in unip_non_distinguished do q=p od) od),
+                "some induced unipotent is attached to a distinguished orbit")
+set unipotent_coh_induced_not_induced=[Param]:
+   ##for p in unipotent_coh_induced do if any(for q in unipotent_induced do q=p od) then [] else [p] fi od
+set () = assert(#unipotent_coh_induced_not_induced=2
+                and unipotent_coh_induced_not_induced[0]=unip[245]
+                and unipotent_coh_induced_not_induced[1]=unip[291], "expected pi_A=unip[245], pi_B=unip[291]")
+set () = assert(#unip_non_distinguished=#unipotent_induced+#unipotent_coh_induced_not_induced,
+                "induced + coh induced should be all non-distinguished")
+
+{ ---------------- summary of all lists ---------------- }
+set show_unip_lists () = void:
+   prints(new_line, "lists of unipotent representations of E8_s:");
+   tabulate(
+     ["list","length"]#
+     [ ["unip",                                       (#unip).to_string]
+     , ["unip_non_distinguished",                     (#unip_non_distinguished).to_string]
+     , ["unip_distinguished",                         (#unip_distinguished).to_string]
+     , ["unip_distinguished_rigid",                   (#unip_distinguished_rigid).to_string]
+     , ["unip_distinguished_non_rigid",               (#unip_distinguished_non_rigid).to_string]
+     , ["unip_distinguished_langlands",               (#unip_distinguished_langlands).to_string]
+     , ["unip_distinguished_non_langlands",           (#unip_distinguished_non_langlands).to_string]
+     , ["unip_distinguished_non_rigid_non_langlands", (#unip_distinguished_non_rigid_non_langlands).to_string]
+     , ["to_do",                                      (#to_do).to_string]
+     , ["to_do_is_unitary_completed",                 (#to_do_is_unitary_completed).to_string]
+     , ["to_do_is_unitary_not_completed",             (#to_do_is_unitary_not_completed).to_string]
+     , ["steve_12",                                   (#steve_12).to_string]
+     , ["unipotent_induced",                          (#unipotent_induced).to_string]
+     , ["unipotent_coh_induced",                      (#unipotent_coh_induced).to_string]
+     , ["unipotent_coh_induced_not_induced",          (#unipotent_coh_induced_not_induced).to_string]
+     ])
+
+void: show_unip_lists()
+
+{ ---------------- hard12 and its indices ---------------- }
+set index_in ([Param] list, Param p) = int: first(for q in list do q=p od)
+
+set show_hard12 () = void:
+   prints(new_line, "hard12:");
+   for p@i in hard12 do prints(i, " ", p) od;
+   prints(new_line, "hard12 indices in unip: ", for p in hard12 do index_in(unip,p) od);
+   prints("to_do_is_unitary_not_completed indices in hard12: ",
+          for p in to_do_is_unitary_not_completed do index_in(hard12,p) od);
+   prints("to_do_is_unitary_not_completed indices in unip: ",
+          for p in to_do_is_unitary_not_completed do index_in(unip,p) od);
+   { the 21 = to_do_is_unitary_completed: in to_do, not in hard12, settled by is_unitary }
+   prints(new_line, #to_do_is_unitary_completed, " reps requiring is_unitary (the variable to_do_is_unitary_completed): ",new_line,
+          for p in to_do_is_unitary_completed do index_in(unip,p) od);
+   for p in to_do_is_unitary_completed do prints(index_in(unip,p), " ", p) od
+
+void: show_hard12()
