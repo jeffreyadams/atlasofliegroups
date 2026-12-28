@@ -240,6 +240,7 @@ set SDLF(RealForm G) = [RealForm]:
        do hash.list()
        od.##
 
+{
 {these are the restricted fundamental weights for G: the ones defining maximal real parabolics
  at x_open(G)}
 set resFund(RealForm G) = [ratvec]:
@@ -289,7 +290,7 @@ set LRs(RealForm G) = [RealForm]:
     	    do QR.Levi
     	    od
        fi
-
+}
 {simple derived factors of all real Levis of G}
 set SDLRF(RealForm G) = [RealForm]:
     let answer = make_RealForm_hash()

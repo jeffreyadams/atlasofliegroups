@@ -591,7 +591,7 @@ set coh_ind_unip_unip(RealForm G, [KGPElt] Qs, Param_hash Uhash) = void:
 		 fi
 	      od
     then () = if time_verbose
-	 then prints("Found ",Uhash.size() - oldSize, " new unitary reps.");
+	 then prints(new_line,"Found ",Uhash.size() - oldSize, " new unitary reps.");
 	      prints("Total time for coh_ind_unip_unip = ",
 		  print_time_string(elapsed_ms() - startTime))
 	 fi
@@ -629,9 +629,25 @@ set coh_ind_unip_most(RealForm G, int n, int d) = void:
 set coh_ind_unip_all(RealForm G, Param_hash Uhash) = void:
     coh_ind_unip_all(G,Qs(G),Uhash)
 
-{just use proper Q}
+{these are all maximal proper theta-stable parabolics}
+set max_Qs(RealForm G) = [Parabolic]:
+    for (S,x) in Qs(G)
+    do let Sc = complement(G.semisimple_rank,S)
+       in if #Sc = 1 or (#Sc = 2 and twist(G)[Sc[0]] = Sc[1])
+       	  then [(S,x)]
+       	  else []
+       	  fi
+    od.##
+
+{If true, just use maximal proper Q for coh ind from unipotent. Faster, but
+misses some unipotent reps}
+set coh_ind_max_flag =false
+
 set coh_ind_unip_unip(RealForm G, Param_hash Uhash) = void:
-    coh_ind_unip_unip(G,Qs(G)[1:],Uhash)
+    if coh_ind_max_flag
+    then coh_ind_unip_unip(G,max_Qs(G),Uhash)
+    else coh_ind_unip_unip(G,Qs(G),Uhash)
+    fi
 
 set coh_ind_unip_all(RealForm G) = void:
     coh_ind_unip_all(G,big_unitary_hash.uhash(G))
@@ -668,3 +684,85 @@ set coh_ind_unip_all_G(RealForm G, Param_hash Uhash) = void:
 
 set coh_ind_unip_all_G(RealForm G) = void:
     coh_ind_unip_all_G(G,big_unitary_hash.uhash(G))
+
+{these are the restricted fundamental weights for G: the ones defining maximal real parabolics
+ at x_open(G)}
+set resFund(RealForm G) = [ratvec]:
+    let xo = x_open(G), simples = [vec]: G.simple_roots
+    then theta = xo.involution
+    then S0 = for j:G.semisimple_rank do if status(j,xo) = 1 then [j] else [] fi od.## {simple imag for M}
+    then S1 = complement(G.semisimple_rank, S0)
+    then Q0 = KGPElt: (S0,xo)
+    then L0 = Q0.Levi
+    then wL0 = w0(L0)
+    then thetaL0 = matrix(wL0)
+    then dualDelta = -theta*thetaL0 {preserves positive}
+    then fixDual = for a in S1 do if dualDelta*simples[a] = simples[a] then [a] else [] fi od.##
+    then pairsDual = for a in S1
+    	 	     do for b:#simples - a-1 from a+1
+    	 	       	do if dualDelta*simples[a] = simples[b]
+			   then [[a,b]]
+			   else []
+			   fi
+			od.##
+		     od.##
+    in for a in fixDual do G.fundamental_weights[a] od ##
+       for v in pairsDual do G.fundamental_weights[v[0]] + G.fundamental_weights[v[1]] od
+
+{all maximal real parabolics of G}
+set max_QRs(RealForm G) = [KGPElt]:
+    let xo = x_open(G)
+    in for xi in resFund(G) do parabolic_by_wt(xi,xo) od
+
+{all maximal real Levis of G}
+set max_LRs(RealForm G) = [RealForm]:
+    for QR in max_QRs(G) do QR.Levi od
+
+{all real parabolics of G, starting with G and ending with MAN}
+set QRs(RealForm G) = [KGPElt]:
+    let xo = x_open(G), res_fund = resFund(G)
+    then B = box(2,#res_fund)
+    in for wt in columns(res_fund*B)
+       do parabolic_by_wt(wt,xo)
+       od
+
+{All Levis of real parabolics of G}
+set LRs(RealForm G) = [RealForm]:
+    let Q_Rs = QRs(G)
+    in if #Q_Rs = 1 then []
+       else for QR in Q_Rs[1:]
+    	    do QR.Levi
+    	    od
+       fi
+
+{put into Uhash the reps unitarily induced from unipotents on Q.Levi}
+set real_ind_unip(KGPElt QR, Param_hash Uhash) = void:
+    assert(@:parabolic_is_real(QR));
+    let LR = QR.Levi
+    then listLR = unipotent_representations(LR)
+    then step = max((#listLR)\20,1)
+    in for qLR@j in listLR
+       do if coh_ind_unip_verbose and (j%20).=
+		then prints("starting LR rep #",j," of ",#listLR)
+		fi;
+       	  for q in monomials(real_induce_irreducible(qLR,QR.real_form))
+       	  do  Uhash.match(q)
+	  od
+       od
+
+set real_ind_unip(RealForm G, Param_hash Uhash) = void:
+    let QRs = max_QRs(G), startRTime = elapsed_ms(), oldSize = Uhash.size()
+    in if coh_ind_unip_verbose
+       then prints("Examining ",#QRs," parabolics in real_ind_unip")
+       fi;
+       for QR in max_QRs(G)
+       do real_ind_unip(QR,Uhash)
+       od;
+       if time_verbose
+       then prints(new_line,"Found ",Uhash.size() - oldSize, " new unitary reps.");
+	    prints("Total time for real_ind_unip = ",
+		  print_time_string(elapsed_ms() - startRTime))
+	 fi
+
+set real_ind_unip(RealForm G) = void:
+    real_ind_unip(G,big_unitary_hash.uhash(G))
