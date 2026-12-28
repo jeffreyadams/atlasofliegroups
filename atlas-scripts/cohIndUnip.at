@@ -604,20 +604,20 @@ set coh_ind_unip_unip(RealForm G, [KGPElt] Qs) = void:
     coh_ind_unip_unip(G, Qs, big_unitary_hash.uhash(G))
 
 set coh_ind_unip_few(RealForm G, Param_hash Uhash) = void:
-    coh_ind_unip_few(G,Qs(G),Uhash)
+    coh_ind_unip_few(G,Qs(G)[1:],Uhash)
 
 set coh_ind_unip_few(RealForm G) = void:
     coh_ind_unip_few(G,big_unitary_hash.uhash(G))
 
 set coh_ind_unip_most(RealForm G, Param_hash Uhash) = void:
-    coh_ind_unip_most(G,Qs(G),Uhash)
+    coh_ind_unip_most(G,Qs(G)[1:],Uhash)
 
 set coh_ind_unip_most(RealForm G) = void:
     coh_ind_unip_most(G,big_unitary_hash.uhash(G))
 
 {Divide job into n portions and do #d}
 set coh_ind_unip_most(RealForm G, int n, int d) = void:
-    let Qs = Qs(G)
+    let Qs = Qs(G)[1:]
     then () = coh_ind_unip_verbose:=true
     then N = #Qs
     then Ni = N\n
@@ -627,7 +627,7 @@ set coh_ind_unip_most(RealForm G, int n, int d) = void:
        fi
 
 set coh_ind_unip_all(RealForm G, Param_hash Uhash) = void:
-    coh_ind_unip_all(G,Qs(G),Uhash)
+    coh_ind_unip_all(G,Qs(G)[1:],Uhash)
 
 {these are all maximal proper theta-stable parabolics}
 set max_Qs(RealForm G) = [Parabolic]:
@@ -646,7 +646,7 @@ set coh_ind_max_flag =false
 set coh_ind_unip_unip(RealForm G, Param_hash Uhash) = void:
     if coh_ind_max_flag
     then coh_ind_unip_unip(G,max_Qs(G),Uhash)
-    else coh_ind_unip_unip(G,Qs(G),Uhash)
+    else coh_ind_unip_unip(G,Qs(G)[1:],Uhash)
     fi
 
 set coh_ind_unip_all(RealForm G) = void:
@@ -657,7 +657,7 @@ set coh_ind_unip_unip(RealForm G) = void:
 
 {Divide job into n portions and do #d}
 set coh_ind_unip_all(RealForm G, int n, int d) = void:
-    let Qs = Qs(G)
+    let Qs = Qs(G)[1:]
     then () = coh_ind_unip_verbose:=true
     then N = #Qs
     then Ni = N\n
@@ -668,19 +668,19 @@ set coh_ind_unip_all(RealForm G, int n, int d) = void:
 
 {include unip reps of G}
 set coh_ind_unip_few_G(RealForm G, Param_hash Uhash) = void:
-    coh_ind_unip_few(G,Qs(G)#parabolic_by_wt(null(G.rank),KGB(G,0)),Uhash)
+    coh_ind_unip_few(G,Qs(G),Uhash)
 
 set coh_ind_unip_few_G(RealForm G) = void:
     coh_ind_unip_few_G(G,big_unitary_hash.uhash(G))
 
 set coh_ind_unip_most_G(RealForm G, Param_hash Uhash) = void:
-    coh_ind_unip_most(G,Qs(G)#parabolic_by_wt(null(G.rank),KGB(G,0)),Uhash)
+    coh_ind_unip_most(G,Qs(G),Uhash)
 
 set coh_ind_unip_most_G(RealForm G) = void:
     coh_ind_unip_most_G(G,big_unitary_hash.uhash(G))
 
 set coh_ind_unip_all_G(RealForm G, Param_hash Uhash) = void:
-    coh_ind_unip_all(G,Qs(G)#parabolic_by_wt(null(G.rank),KGB(G,0)),Uhash)
+    coh_ind_unip_all(G,Qs(G),Uhash)
 
 set coh_ind_unip_all_G(RealForm G) = void:
     coh_ind_unip_all_G(G,big_unitary_hash.uhash(G))
