@@ -779,3 +779,56 @@ set real_ind_unip(RealForm G, Param_hash Uhash) = void:
 
 set real_ind_unip(RealForm G) = void:
     real_ind_unip(G,big_unitary_hash.uhash(G))
+
+
+set dual_distinguished_orbits(RootDatum rd) = [ComplexNilpotent]:
+    let r = rd.semisimple_rank
+    in for Ovee in dual_orbits(rd)
+       if Ovee.Bala_Carter_Levi.semisimple_rank = r
+       do Ovee
+       fi
+       od
+
+set dual_to_distinguished_orbits(RootDatum rd) = [ComplexNilpotent]:
+    let ST = rd.dual.Springer_table
+    in for Ovee in dual_distinguished_orbits(rd)
+       do ST.dual_map(Ovee)
+       od
+
+set dual_to_distinguished_real_orbits(RealForm G) = [RealNilpotent]:
+    let OddCs = dual_to_distinguished_orbits(G)
+    in for O in real_nilpotent_orbits(G)
+       if first(for OC in OddCs
+	      	       do OC.H = O.H
+		       od).>=
+       do O
+       fi
+       od
+
+set distinguished_inf_chars(RootDatum rd) = [ratvec]:
+    for Ovee in dual_distinguished_orbits(rd)
+    do Ovee.H/2
+    od
+
+set distinguished_unipotent_reps(RealForm G) = [Param]:
+    let ic_list = distinguished_inf_chars(G)
+    in for p in unipotent_representations(G)
+       if first(for gamma in ic_list
+       	  	do gamma = p.infinitesimal_character
+		od).>=
+       do p
+       fi
+       od
+
+{By Shilin Yu, should be #distinguished_unipotent_reps(G)}
+set ddCount(RealForm G) = int:
+    let rd = G.root_datum
+    then OddCs = dual_to_distinguished_orbits(rd)
+    in sum(for (O,kd) in K_component_data(G)
+    	   do if first(for OC in OddCs
+	      	       do OC.H = O.H
+		       od).>=
+	      then #kd
+	      else 0
+	      fi
+	   od)
