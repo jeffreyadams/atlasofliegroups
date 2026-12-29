@@ -171,7 +171,7 @@ That is, want
 Weakly good range allows some NEGATIVE shifts from rho_u. Include ALL
 those as well. Each will be an infl char in FPP on the center of L, so must
 be shorter than rho  ??? 6/28/26 ???}
-set all_shifts(KGPElt Q, ratvec v) = [vec]:
+set all_shifts_old(KGPElt Q, ratvec v) = [vec]:
     let G = Q.real_form, rhou = rho_u(Q), S = Q.S
     then B(ratvec wt) = invariant_form(G)(wt,wt)
     then BG = B(G.rho)
@@ -230,6 +230,8 @@ set all_shifts(KGPElt Q, ratvec v) = [vec]:
       then () = shift_count +:= #answer
       in answer
 
+set new_shifts_flag=false
+
 {Q must be theta-stable! Take a unipotent on L, char v on center of L, total infl char gammaL on L.
 Induction to G gives infl char gammaL + rho_u(Q). SHIFTS are
 
@@ -280,6 +282,21 @@ set all_shifts_new(KGPElt Q, ratvec v) = [vec]:
        		  od;
        shift_count +:= #answersZ;
        answersZ
+
+set all_shifts = ((KGPElt, ratvec) -> [vec]):
+    let Qv_list = [(KGPElt,ratvec)]: []
+    then ans_list = [[vec]]:[]
+    in (KGPElt Q, ratvec v) [vec]:
+       let j = first(for (Q0,v0) in Qv_list do Q=Q0 and v=v0 od), J = #ans_list
+       in if j.>=
+       	  then ans_list[j]
+	  else ans_list #:= if new_shifts_flag
+	       		    then all_shifts_new(Q,v)
+			    else all_shifts_old(Q,v)
+			    fi;
+	       Qv_list #:= (Q,v);
+	       ans_list[J]
+	  fi
 
 {most of the weights that can be subtracted from a unipotent on L to get a weakly
 fair induction for G}
@@ -391,8 +408,6 @@ set coh_ind_report_flag = false
 
 set coh_ind_report = [(Param,Param)]: []
 
-set new_shifts_flag=false
-
 {assume v is central for L}
 set coh_ind_unip_all(KGPElt Q, Param_hash Uhash,ratvec v) = void:
     let L = Q.Levi, G = Q.real_form
@@ -403,8 +418,6 @@ set coh_ind_unip_all(KGPElt Q, Param_hash Uhash,ratvec v) = void:
 	       fi
     then rhou = rho_u(Q)
     then Qshifts = if #uLs = 0 then [vec]: []
-		   elif new_shifts_flag
-    	 	   then all_shifts_new(Q,v)
 		   else all_shifts(Q,v)
 		   fi
     then step = max(#uLs\20,1)
@@ -450,16 +463,15 @@ set coh_ind_unip_unip(KGPElt Q, Param_hash Uhash,ratvec v) = void:
 	       fi
     then rhou = rho_u(Q)
     then Qshifts = if #uLs = 0 then [vec]: []
-		   elif new_shifts_flag
-    	 	   then all_shifts_new(Q,v)
 		   else all_shifts(Q,v)
 		   fi
     then step = max(#uLs\20,1)
     then dualOs = nilpotent_orbits(G.root_datum.dual)
     then gammaus = for Ov in dualOs do Ov.H/2 od
-    in void: for pL@j in uLs
+    in void: prints(new_line,"Starting at L = ",L,", v = ",v);
+       	     for pL@j in uLs
 	     do if coh_ind_unip_verbose and (j%20).=
-		then prints("starting L rep #",j," of ",#uLs)
+		then prints("starting unip rep #",j," of ",#uLs)
 		fi;
 	     for tau in Qshifts
 		do let gamma = dominant(G,pL.infinitesimal_character {has v in it} + rhou -tau)
@@ -580,7 +592,8 @@ set coh_ind_unip_unip(RealForm G, [KGPElt] Qs, Param_hash Uhash) = void:
     fi;
     let startTime = elapsed_ms(), oldSize = Uhash.size()
     then () = for Q@j in Qs
-	      do for v in offsets(Q)
+	      do prints("Starting #",j," L = ",Q.Levi,"; ",#offsets(Q)," offsets");
+	      for v in offsets(Q)
 		 do coh_ind_unip_unip(Q,Uhash,v)
 		 od;
 		 if coh_ind_unip_verbose and
