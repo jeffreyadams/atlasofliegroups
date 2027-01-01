@@ -79,26 +79,33 @@ set in_one_plus_delta_Z_der(InnerClass ic,ratvec v)=bool:
 find(ic.one_plus_delta_Z_der,map_to_center(ic,v))!=-1
 }
 
-set in_one_plus_delta_Z(InnerClass ic,ratvec v)=
-assert(ic.is_equal_rank,"Only equal rank case at the moment");
-let M=1+ic.distinguished_involution {2*Id} then
-N=ic.simple_roots then
-J=intersection(M,N) in
-{let ()=prints("M=",M,new_line,"N=",N, new_line,"J=",J, "v*J/2", v*J/2) in}
-is_integer(v*J/2)
+{v in X_*(T)@Q gives exp(2 pi i v) in T; test whether it lies in (1+delta)Z(G).
+ C = {z: <alpha,z> in Z for all roots} (exp(C)=Z(G)), so the test is
+ v in Z^n + (1+d)C, where d = ^delta is the action on coweights.
+ C = Z^n + R_Q + sum Z g_i, R_Q = radical@Q, <alpha_j,g_i>=delta_ij;
+ (1+d)R_Q = V := {z in R_Q: d z = z}; P = [roots^T; d-1] has kernel V.
+ so: P v in lattice spanned by columns of P and P(1+d)g_i}
+set in_one_plus_delta_Z(InnerClass ic,ratvec v)= bool:
+   let rd=ic.root_datum then d=^ic.distinguished_involution then n=rank(rd)
+   then R=simple_roots(rd) then ss=n_columns(R)
+   then P= ^(n # (for j:ss do R[j] od ## for i:n do (^(d-1))[i] od)) {rows: roots, rows of d-1}
+   then gens= [ratvec]: (for j:n do ratvec: P[j] od) {P*Z^n}
+     ## for i:ss do let e=null(ss) in e[i]:=1; P*((1+d)*requisition(solve(^R,ratvec:e))) od
+   then b=P*v
+   then N=lcm(for g in gens do g.denom od # b.denom)
+   then M=n_rows(P) # for g in gens do (g*N).numer od
+   then bN=b*N
+   in bN.denom=1 and
+   case solve(M,bN.numer) | none: false | some: true esac
 
-{only equal rank}
 set equal_central_invariant(InnerClass ic,ratvec v,ratvec w)=bool:in_one_plus_delta_Z(ic,v-w)
 
-{only equal rank}
 set equal_central_invariant(RealForm G,ratvec v)=bool:
 equal_central_invariant(G.inner_class,G.central_invariant,v)
 
-{only equal rank}
 set real_forms_given_central_invariant(InnerClass ic,ratvec v)=[RealForm]:
 ##for G in ic.real_forms do if equal_central_invariant(G,v) then [G] else [] fi od
 
-{only equal rank}
 set strong_real_forms_given_central_invariant(InnerClass ic,ratvec v)=[RealForm]:
 ##for G in ic.strong_real_forms do if equal_central_invariant(G,v) then [G] else [] fi od
 
